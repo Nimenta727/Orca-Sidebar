@@ -404,7 +404,7 @@ vscode.postMessage({type:'link'})`,
     this.status.text = `${working ? '$(sync~spin)' : '$(diff-multiple)'} ${now.replace(/\$\(/g, '$ (')} +${sum('added')} −${sum('removed')}`
     this.status.tooltip = [...lines, format(this.s.statusTip, files.length)].join('\n')
     this.changesView.message = lines.join('\n') || undefined
-    const editing = new Map(doing.filter((d) => d.path).map((d) => [vscode.Uri.file(path.join(d.space.tracker.root, d.path)).toString(), d]))
+    const editing = new Map(doing.filter((d) => d.path).map((d) => [vscode.Uri.file(path.join(d.space.top, d.path)).toString(), d]))
     const touched = [...new Set([...editing.keys(), ...(this.editing || new Map()).keys()])].filter((k) => !this.editing || !this.editing.has(k) || !editing.has(k))
     this.editing = editing
     if (touched.length) this.badges.fire(touched.map((k) => vscode.Uri.parse(k)))
@@ -440,7 +440,7 @@ vscode.postMessage({type:'link'})`,
     }
     const item = new vscode.TreeItem(path.posix.basename(file.path))
     item.id = `${space.id}/${file.path}`
-    item.resourceUri = vscode.Uri.file(path.join(space.tracker.root, file.path))
+    item.resourceUri = vscode.Uri.file(path.join(space.top, file.path))
     const folder = path.posix.dirname(file.path)
     item.description = `${file.added === null ? '' : `+${file.added} −${file.removed} `}${folder === '.' ? '' : folder}`
     const editor = space.doing.find((d) => d.path === file.path)
@@ -453,7 +453,7 @@ vscode.postMessage({type:'link'})`,
 
   uris(space, file) {
     const base = (tree) => vscode.Uri.from({ scheme: SCHEME, path: `/${space.id}/${tree}/${file.path}` })
-    const real = vscode.Uri.file(path.join(space.tracker.root, file.path))
+    const real = vscode.Uri.file(path.join(space.top, file.path))
     return { real, left: base(file.status === 'A' ? 'none' : space.base), right: file.status === 'D' ? base('none') : real }
   }
 

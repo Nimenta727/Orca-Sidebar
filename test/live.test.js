@@ -83,6 +83,27 @@ test('keeping clears the marks, and GBK code stays readable', async (t) => {
   assert.equal(live.find(file), null)
 })
 
+test('a folder opened through a link is one project, and files keep the name it was opened by', async (t) => {
+  const { dir, file, live, agent } = await start(t)
+  const link = `${dir}-link`
+  fs.symlinkSync(dir, link, 'junction')
+  const linked = new Live(live.server, path.join(path.dirname(dir), 'store2'))
+  await linked.setFolders([path.join(link, 'src')])
+  const [space] = linked.spaces.values()
+  assert.equal(space.top, link)
+  agent({ toolName: 'Edit', toolInput: file })
+  live.server.call = async () => ({ worktrees: [{ path: path.join(dir, 'src'), agents: [{ paneKey: 'p', state: 'working', agentType: 'codex', updatedAt: Date.now(), toolName: 'Edit', toolInput: file }] }] })
+  await linked.poll()
+  assert.equal(linked.spaces.size, 1)
+  assert.deepEqual(space.doing, [{ agent: 'Codex', name: 'main.c', path: 'src/main.c' }])
+  await space.busy
+  fs.appendFileSync(file, 'x\n')
+  await linked.refresh(space)
+  assert.equal(linked.find(path.join(link, 'src', 'main.c')).path, 'src/main.c')
+  assert.equal(linked.find(file).path, 'src/main.c')
+  await space.busy
+})
+
 test('names the file an agent is editing', async (t) => {
   const { file, live, space, agent } = await start(t)
   const says = async (more) => {

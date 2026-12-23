@@ -53,7 +53,12 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
     server.stop()
     models.close()
     await wait(() => !server.state(), 'stop', 30000).catch(() => {})
-    fs.rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+    try {
+      fs.rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+    } catch (error) {
+      // Windows keeps a folder that Codex's own background download still holds.
+      if (error.code !== 'EBUSY') throw error
+    }
   })
 
   const vs = fakeVscode(dir)
