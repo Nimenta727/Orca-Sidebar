@@ -4,6 +4,7 @@
   "description": "%description%",
   "version": "0.5.0",
   "publisher": "nimenta727",
+  "author": { "name": "Nimenta727", "url": "https://github.com/Nimenta727" },
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/Nimenta727/Orca-Sidebar.git" },

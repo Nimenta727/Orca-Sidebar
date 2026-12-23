@@ -61,6 +61,11 @@ npm test
 
 代码结构见 [docs/architecture.md](docs/architecture.md)，每次改动的记录见 [docs/routine](docs/routine)。
 
+## 贡献者
+
+- [Nimenta727](https://github.com/Nimenta727)：发起项目，提出需求与设计，在 Windows 上实测，定位 Antigravity 登录问题并给出修复
+- Claude：编写代码、测试和文档
+
 ## 许可证
 
 本仓库代码为 MIT。打包的 Orca 和 Orca 图标版权归 Lovecast Inc.，MIT 许可，见 [media/ORCA-LICENSE](media/ORCA-LICENSE)。 同时打包了 [Node.js](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) 24.22.3 官方程序。
