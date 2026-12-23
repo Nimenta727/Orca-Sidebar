@@ -1,0 +1,86 @@
+'use strict'
+// The real extension and the real bundled Orca, with Codex on a local fake model where installed.
+const test = require('node:test')
+const assert = require('node:assert')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { execFileSync, spawnSync } = require('child_process')
+const { fakeVscode, activate } = require('./fake-vscode')
+const { startModels } = require('./fake-models')
+const { Server } = require('../lib/server')
+
+const root = path.join(__dirname, '..')
+const runtime = path.join(root, 'runtime')
+const hasCodex = spawnSync('codex', ['--version'], { shell: process.platform === 'win32' }).status === 0
+const wait = async (check, what, ms = 60000) => {
+  const end = Date.now() + ms
+  for (;;) {
+    const value = await check()
+    if (value) return value
+    if (Date.now() > end) throw new Error(`timed out: ${what}`)
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
+
+test('Orca opens in the panel, its edits show live, undo works, and it ends with the window', { skip: !fs.existsSync(runtime), timeout: 240000 }, async (t) => {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), '.orca-sidebar-test-')))
+  const dir = path.join(top, '我的 项目')
+  fs.mkdirSync(dir)
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir })
+  g('init', '-qb', 'main')
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n')
+  g('add', '.')
+  g('commit', '-qm', 'x')
+  const models = await startModels()
+  const codexHome = path.join(top, '.codex')
+  fs.mkdirSync(codexHome)
+  fs.writeFileSync(path.join(codexHome, 'config.toml'), `model="gpt-5"\nmodel_provider="fake"\n[model_providers.fake]\nname="fake"\nbase_url="${models.url}/v1"\nwire_api="responses"\nexperimental_bearer_token="x"\n`)
+  const home = path.join(top, 'orca')
+  Object.assign(process.env, { HOME: top, USERPROFILE: top, CODEX_HOME: codexHome, ORCA_SIDEBAR_HOME: home })
+  const server = new Server({ runtime, home })
+  let stop = () => {}
+  t.after(async () => {
+    stop()
+    server.stop()
+    models.close()
+    await wait(() => !server.state(), 'stop', 30000).catch(() => {})
+    fs.rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+  })
+
+  const vs = fakeVscode(dir)
+  stop = activate(vs, root)
+  const { webview } = vs.openPanel()
+  await wait(() => /<iframe/.test(webview.html) || (/id="start"/.test(webview.html) && assert.fail(webview.html.replace(/[\s\S]*<body>/, ''))), 'panel', 120000)
+  const address = /f\.src="([^"#]+)/.exec(webview.html)[1]
+  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side$/)
+  const page = await (await fetch(address)).text()
+  assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js">/)
+  assert.equal((await fetch(new URL('./assets/orca-sidebar-port.js', address))).status, 200)
+  const rows = (await server.call('worktree.ps', { limit: 10 })).worktrees
+  assert.equal(rows.length, 1, 'the open folder is a project in Orca')
+
+  if (hasCodex) {
+    await server.cli('agent', 'launch', '--agent=codex', '--surface=chat', `--worktree=id:${rows[0].worktreeId}`, '--prompt=MAKEFILE')
+    const diff = await wait(() => vs.calls.find((c) => c[0] === 'vscode.diff'), 'live diff').catch(async (error) => {
+      const agents = await server.cli('agent', 'list')
+      const said = agents.agents[0] ? await server.cli('agent', 'read', agents.agents[0].orcaSessionId) : agents
+      throw new Error(`${error.message}\n${JSON.stringify(said)}\n${vs.calls.filter((c) => c[0] === 'log').join('\n')}`)
+    })
+    assert.ok(diff[2].fsPath.endsWith('hello.py'))
+    assert.equal(diff[4].preserveFocus, true)
+    await wait(async () => (await server.cli('agent', 'list')).agents.every((a) => a.state === 'done'), 'end of turn')
+    await new Promise((r) => setTimeout(r, 2500))
+    assert.deepEqual(vs.tree.getChildren().map((n) => n.file.path), ['hello.py'])
+    await vs.registered.get('orcaSidebar.undo')()
+    assert.ok(!fs.existsSync(path.join(dir, 'hello.py')))
+    assert.ok(vs.calls.some((c) => c[0] === 'confirm'))
+  }
+  assert.deepEqual(vs.calls.filter((c) => c[0] === 'error'), [])
+
+  const { pid, terminals } = server.state()
+  const gone = (p) => { try { process.kill(p, 0); return false } catch { return true } }
+  stop()
+  stop = () => {}
+  await wait(() => gone(pid) && gone(terminals), 'Orca ends after the window', 40000)
+})

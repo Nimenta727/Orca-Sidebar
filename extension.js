@@ -1,0 +1,376 @@
+'use strict'
+const vscode = require('vscode')
+const crypto = require('crypto')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { Server } = require('./lib/server')
+const { Live } = require('./lib/live')
+const { stringsFor, format } = require('./lib/strings')
+
+const SCHEME = 'orca-sidebar-base'
+
+/** Files as they were, by snapshot, so VS Code decodes and highlights them as usual. */
+class BaseFiles {
+  constructor(app) {
+    this.app = app
+    this.onDidChangeFile = new vscode.EventEmitter().event
+  }
+  async readFile(uri) {
+    const [, id, tree, ...rest] = uri.path.split('/')
+    const space = tree !== 'none' && this.app.live && [...this.app.live.spaces.values()].find((s) => s.id === id)
+    const data = space && space.tracker && (await space.tracker.read(tree, rest.join('/')))
+    return data ? new Uint8Array(data) : new Uint8Array()
+  }
+  async stat(uri) {
+    return { type: vscode.FileType.File, ctime: 0, mtime: 0, size: (await this.readFile(uri)).length }
+  }
+  watch() { return new vscode.Disposable(() => {}) }
+  readDirectory() { return [] }
+  createDirectory() { throw vscode.FileSystemError.NoPermissions() }
+  writeFile() { throw vscode.FileSystemError.NoPermissions() }
+  delete() { throw vscode.FileSystemError.NoPermissions() }
+  rename() { throw vscode.FileSystemError.NoPermissions() }
+}
+
+class App {
+  constructor(context) {
+    this.context = context
+    this.s = stringsFor(vscode.env.language)
+    this.output = vscode.window.createOutputChannel('Orca Sidebar')
+    // One place per user, not per VS Code flavour, so every window shares one Orca.
+    this.home = process.env.ORCA_SIDEBAR_HOME || path.join(os.homedir(), '.orca-sidebar')
+    this.server = new Server({ runtime: path.join(context.extensionPath, 'runtime'), home: this.home })
+    this.frames = new Set()
+    this.watchers = new Map()
+    this.saved = new Map()
+    this.treeChanged = new vscode.EventEmitter()
+    this.flash = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground'), overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.modifiedForeground') })
+    this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90)
+    this.status.command = 'orcaSidebar.viewAll'
+    const keep = { webviewOptions: { retainContextWhenHidden: true } }
+    context.subscriptions.push(
+      this.output, this.flash, this.status,
+      vscode.window.registerWebviewViewProvider('orcaSidebar.main', this, keep),
+      vscode.window.registerWebviewViewProvider('orcaSidebar.mainLeft', this, keep),
+      vscode.window.registerTreeDataProvider('orcaSidebar.changes', { onDidChangeTreeData: this.treeChanged.event, getChildren: (n) => this.children(n), getTreeItem: (n) => this.treeItem(n) }),
+      vscode.workspace.registerFileSystemProvider(SCHEME, new BaseFiles(this), { isReadonly: true, isCaseSensitive: true }),
+      vscode.workspace.onDidSaveTextDocument((d) => this.saved.set(d.uri.fsPath, Date.now())),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.live && this.addFolders()),
+      vscode.window.onDidChangeActiveColorTheme(() => this.theme()),
+      { dispose: () => this.dispose() }
+    )
+    const command = (name, run) => context.subscriptions.push(vscode.commands.registerCommand(`orcaSidebar.${name}`, (...a) => this.guard(() => run(...a))))
+    command('open', () => vscode.commands.executeCommand(this.right() ? 'orcaSidebar.main.focus' : 'orcaSidebar.mainLeft.focus'))
+    command('openInEditor', () => {
+      const panel = vscode.window.createWebviewPanel('orcaSidebar.editor', 'Orca', vscode.ViewColumn.Active, { retainContextWhenHidden: true, enableScripts: true })
+      panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'icon.png')
+      this.attach(panel, 'editor')
+    })
+    command('reload', () => Promise.all([...this.frames].map((f) => this.load(f))))
+    command('stop', async () => {
+      if ((await vscode.window.showWarningMessage(this.s.q_stop, { modal: true }, this.s.stop)) !== this.s.stop) return
+      this.stopped = true
+      this.server.stop()
+      for (const f of this.frames) this.message(f, this.s.stoppedTitle, '', true)
+    })
+    command('showLog', async () => {
+      const file = path.join(this.home, 'server.log')
+      fs.existsSync(file) ? await vscode.window.showTextDocument(vscode.Uri.file(file)) : this.output.show()
+    })
+    command('viewAll', (node) => this.viewAll(node && node.space))
+    command('toggleFollow', async () => {
+      const on = !this.following()
+      await vscode.workspace.getConfiguration('orcaSidebar').update('followChanges', on, vscode.ConfigurationTarget.Global)
+      vscode.window.setStatusBarMessage(on ? this.s.followOn : this.s.followOff, 3000)
+    })
+    command('openDiff', (node) => this.diff(node.space, node.file))
+    command('keep', async (node) => {
+      for (const space of node && node.space ? [node.space] : this.changed()) await this.live.keep(space)
+    })
+    command('undo', async (node) => {
+      const spaces = node && node.space ? [node.space] : this.changed()
+      const count = node && node.file ? 1 : spaces.reduce((n, s) => n + s.files.length, 0)
+      if (!count) return
+      for (const space of spaces) this.live.requireIdle(space)
+      const text = node && node.file ? format(this.s.q_undo_one, node.file.path) : format(this.s.q_undo, count)
+      if ((await vscode.window.showWarningMessage(text, { modal: true }, this.s.undo)) !== this.s.undo) return
+      for (const space of spaces) await this.live.undo(space, node && node.file && node.file.path)
+    })
+    // The right side bar takes extension views from VS Code 1.106; older versions use the left.
+    vscode.commands.executeCommand('setContext', 'orcaSidebar.left', !this.right())
+  }
+
+  right() {
+    const [major, minor] = vscode.version.split('.').map(Number)
+    return major > 1 || minor >= 106
+  }
+
+  following() {
+    return vscode.workspace.getConfiguration('orcaSidebar').get('followChanges')
+  }
+
+  async guard(run) {
+    try {
+      return await run()
+    } catch (error) {
+      this.output.appendLine(`${new Date().toLocaleTimeString()} ${error.stack || error.message}`)
+      const known = this.s[`e_${error.code}`]
+      vscode.window.showErrorMessage(known ? format(known, error.message) : `Orca Sidebar: ${error.message}`)
+    }
+  }
+
+  // ---- Orca's interface ----
+
+  resolveWebviewView(view) {
+    this.attach(view, 'side')
+  }
+
+  attach(holder, place) {
+    const frame = { webview: holder.webview, place }
+    this.frames.add(frame)
+    holder.webview.options = { enableScripts: true, localResourceRoots: [] }
+    holder.onDidDispose(() => this.frames.delete(frame))
+    holder.webview.onDidReceiveMessage((m) => {
+      if (m.type === 'start') {
+        this.stopped = false
+        this.load(frame)
+      } else if (m.type === 'log') vscode.commands.executeCommand('orcaSidebar.showLog')
+      else if (m.type === 'shown') this.shown = true
+    })
+    this.load(frame)
+  }
+
+  dark() {
+    const kind = vscode.window.activeColorTheme.kind
+    return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast
+  }
+
+  theme() {
+    for (const f of this.frames) f.webview.postMessage({ dark: this.dark() })
+  }
+
+  page(frame, body, script, extra = '') {
+    const nonce = crypto.randomBytes(16).toString('hex')
+    frame.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; ${extra}">
+<style>html,body{height:100%;margin:0;padding:0;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}
+.box{height:100%;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;text-align:center;padding:0 20px;box-sizing:border-box;color:var(--vscode-foreground);font:var(--vscode-font-size) var(--vscode-font-family)}
+.box p{margin:0;color:var(--vscode-descriptionForeground);overflow-wrap:anywhere;max-height:40vh;overflow:auto;white-space:pre-wrap}.row{display:flex;gap:8px;margin-top:6px}
+button{font:inherit;border:0;border-radius:4px;padding:5px 12px;cursor:pointer;background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+button.second{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}</style></head><body>${body}<script nonce="${nonce}">const vscode=acquireVsCodeApi();${script}</script></body></html>`
+  }
+
+  message(frame, title, detail, buttons) {
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    this.page(frame, `<div class="box"><strong>${esc(title)}</strong><p>${esc(detail)}</p>${buttons ? `<div class="row"><button id="start">${esc(detail ? this.s.retry : this.s.start)}</button><button id="log" class="second">${esc(this.s.log)}</button></div>` : ''}</div>`,
+      `for(const id of ['start','log']){const b=document.getElementById(id);if(b)b.onclick=()=>vscode.postMessage({type:id})}`)
+  }
+
+  async load(frame) {
+    this.message(frame, this.s.starting, this.s.startingHint, false)
+    try {
+      await this.connect()
+      // The interface opens on whichever project the server names as last used.
+      const project = await this.project()
+      if (project) await this.server.call('ui.set', { lastActiveRepoId: project.repoId, lastActiveWorktreeId: project.worktreeId })
+      const { url } = await this.server.link()
+      if (!this.frames.has(frame)) return
+      const link = new URL(url)
+      link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
+      link.searchParams.set('place', frame.place)
+      const source = JSON.stringify(link.href).replace(/</g, '\\u003c')
+      this.page(frame, '<iframe id="orca" allow="clipboard-read; clipboard-write; microphone; autoplay"></iframe>',
+        `const f=document.getElementById('orca');f.src=${source};addEventListener('message',e=>{if(e.source===f.contentWindow){if(e.data&&e.data.orcaPort==='shown')vscode.postMessage({type:'shown'})}else if(e.data&&'dark' in e.data)f.contentWindow.postMessage({orcaPort:'theme',dark:e.data.dark},${JSON.stringify(link.origin)})})`,
+        `frame-src ${link.origin}`)
+    } catch (error) {
+      this.output.appendLine(error.stack || error.message)
+      if (this.frames.has(frame)) this.message(frame, this.s.failed, error.code === 'no_runtime' ? this.s.e_no_runtime : error.message, true)
+    }
+  }
+
+  async connect() {
+    const state = await this.server.ensure()
+    if (this.live) return
+    const live = (this.live = new Live(this.server, path.join(this.home, 'changes')))
+    this.pid = state.pid
+    live.on('log', (t) => this.output.appendLine(t))
+    live.on('tracked', (space) => this.watch(space))
+    live.on('state', () => this.show())
+    live.on('gone', (space) => {
+      const w = this.watchers.get(space.path)
+      if (w) w.dispose()
+      this.watchers.delete(space.path)
+      this.show()
+    })
+    live.on('changes', (space, change) => {
+      this.show()
+      if (this.following() && change.latest.length) this.follow(space, change).catch((e) => this.output.appendLine(`follow: ${e.message}`))
+    })
+    await this.firstRun()
+    await this.addFolders()
+    this.loop()
+  }
+
+  /** Starts with Orca's own right panel and pop-up tips closed: in a side bar they cover the conversation. */
+  async firstRun() {
+    const mark = path.join(this.home, 'prepared')
+    if (fs.existsSync(mark)) return
+    try {
+      await this.server.call('ui.set', { rightSidebarOpen: false, featureTipsSeenIds: ['bots-teammate', 'voice-dictation', 'orca-cli', 'cmd-j-palette', 'agent-session-search'] })
+      fs.writeFileSync(mark, '')
+    } catch (error) {
+      this.output.appendLine(`first run: ${error.message}`)
+    }
+  }
+
+  /** The folders open here become projects in Orca, as if added from its own "add project". */
+  async addFolders() {
+    const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath)
+    await this.live.setFolders(folders)
+    for (const dir of folders) {
+      const space = this.live.spaces.get(path.resolve(dir))
+      if (!space || !space.ready || !space.tracker.isRepo) continue
+      try {
+        await this.server.cli('repo', 'add', '--path', space.tracker.root)
+      } catch (error) {
+        this.output.appendLine(`add ${dir}: ${error.message}`)
+      }
+    }
+  }
+
+  /** Orca's own record of the first folder open here. */
+  async project() {
+    const [first] = this.live.folders
+    const space = first && this.live.spaces.get(path.resolve(first))
+    if (!space || !space.tracker) return null
+    const { worktrees } = await this.server.call('worktree.ps', { limit: 200 })
+    const plain = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p))
+    return worktrees.find((w) => (!w.hostId || w.hostId === 'local') && w.repoId && plain(w.path) === plain(space.tracker.root)) || null
+  }
+
+  loop() {
+    const step = async () => {
+      if (this.disposed) return
+      try {
+        await this.live.poll()
+        this.misses = 0
+      } catch (error) {
+        this.misses = (this.misses || 0) + 1
+        // Another window or a crash may have ended the server; bring it and the views back.
+        if (this.misses === 3 && !this.stopped && !this.server.state()) for (const f of this.frames) this.load(f)
+        if (error.code !== 'offline') this.output.appendLine(`poll: ${error.message}`)
+      }
+      this.timer = setTimeout(step, 1500)
+    }
+    step()
+  }
+
+  // ---- live changes ----
+
+  watch(space) {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(space.tracker.root), '**/*'))
+    const touch = (uri) => {
+      if (/[\\/](\.git|node_modules)([\\/]|$)/.test(uri.fsPath.slice(space.tracker.root.length))) return
+      clearTimeout(space.timer)
+      space.timer = setTimeout(() => this.live.refresh(space), 250)
+    }
+    watcher.onDidChange(touch)
+    watcher.onDidCreate(touch)
+    watcher.onDidDelete(touch)
+    this.watchers.set(space.path, watcher)
+  }
+
+  changed() {
+    return this.live ? [...this.live.spaces.values()].filter((s) => s.files.length) : []
+  }
+
+  show() {
+    this.treeChanged.fire()
+    const spaces = this.changed()
+    const files = spaces.flatMap((s) => s.files)
+    const sum = (k) => files.reduce((n, f) => n + (f[k] || 0), 0)
+    const working = this.live && [...this.live.spaces.values()].some((s) => s.working)
+    this.status.text = `${working ? '$(sync~spin)' : '$(diff-multiple)'} Orca ${files.length} +${sum('added')} −${sum('removed')}`
+    this.status.tooltip = format(this.s.statusTip, files.length)
+    files.length || working ? this.status.show() : this.status.hide()
+  }
+
+  children(node) {
+    if (node) return node.file ? [] : node.space.files.map((file) => ({ space: node.space, file }))
+    const spaces = this.changed()
+    return spaces.length === 1 ? this.children({ space: spaces[0] }) : spaces.map((space) => ({ space }))
+  }
+
+  treeItem({ space, file }) {
+    if (!file) {
+      const item = new vscode.TreeItem(space.repo ? `${space.repo} · ${space.name}` : space.name, vscode.TreeItemCollapsibleState.Expanded)
+      item.id = space.id
+      item.description = `${space.files.length}${space.working ? ` · ${this.s.working}` : ''}`
+      item.iconPath = new vscode.ThemeIcon('git-branch')
+      item.contextValue = 'space'
+      item.tooltip = space.path
+      return item
+    }
+    const item = new vscode.TreeItem(path.posix.basename(file.path))
+    item.id = `${space.id}/${file.path}`
+    item.resourceUri = vscode.Uri.file(path.join(space.tracker.root, file.path))
+    const folder = path.posix.dirname(file.path)
+    item.description = `${file.added === null ? '' : `+${file.added} −${file.removed} `}${folder === '.' ? '' : folder}`
+    item.iconPath = new vscode.ThemeIcon({ A: 'diff-added', D: 'diff-removed' }[file.status] || 'diff-modified', new vscode.ThemeColor({ A: 'gitDecoration.addedResourceForeground', D: 'gitDecoration.deletedResourceForeground' }[file.status] || 'gitDecoration.modifiedResourceForeground'))
+    item.contextValue = 'file'
+    item.command = { command: 'orcaSidebar.openDiff', title: '', arguments: [{ space, file }] }
+    return item
+  }
+
+  uris(space, file) {
+    const base = (tree) => vscode.Uri.from({ scheme: SCHEME, path: `/${space.id}/${tree}/${file.path}` })
+    const real = vscode.Uri.file(path.join(space.tracker.root, file.path))
+    return { real, left: base(file.status === 'A' ? 'none' : space.base), right: file.status === 'D' ? base('none') : real }
+  }
+
+  async diff(space, file, options = {}) {
+    const { left, right } = this.uris(space, file)
+    await vscode.commands.executeCommand('vscode.diff', left, right, `${path.posix.basename(file.path)} (${this.s.before} ↔ ${this.s.now})`, { preview: true, ...options })
+  }
+
+  /** Shows the newest change without taking the keyboard. */
+  async follow(space, { previous, current, latest }) {
+    if (Date.now() - space.activeAt > 6000) return
+    const moved = latest.map((f) => space.files.find((x) => x.path === f.path)).filter((f) => f && f.added !== null)
+    // A file the person just saved is their change, not an agent's.
+    const file = moved.reverse().find((f) => Date.now() - (this.saved.get(this.uris(space, f).real.fsPath) || 0) > 3000)
+    if (!file) return
+    const editorGroup = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputWebview && /orcaSidebar\.editor$/.test(t.input.viewType)))
+    // With Orca open as an editor, the diff goes beside it instead of over it.
+    await this.diff(space, file, { preserveFocus: true, ...(editorGroup ? { viewColumn: editorGroup.viewColumn === 1 ? 2 : 1 } : {}) })
+    if (file.status === 'D') return
+    const { real } = this.uris(space, file)
+    const ranges = (await space.tracker.changedLines(previous, current, file.path)).map((r) => new vscode.Range(r.start - 1, 0, r.end - 1, 0))
+    const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === real.toString())
+    if (!editor || !ranges.length) return
+    editor.revealRange(ranges[0], vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+    editor.setDecorations(this.flash, ranges)
+    clearTimeout(this.flashTimer)
+    this.flashTimer = setTimeout(() => editor.setDecorations(this.flash, []), 1800)
+  }
+
+  async viewAll(only) {
+    const spaces = only ? [only] : this.changed()
+    if (!spaces.length) return vscode.window.showInformationMessage(this.s.none)
+    const list = spaces.flatMap((space) => space.files.map((f) => {
+      const { real, left, right } = this.uris(space, f)
+      return [real, f.status === 'A' ? undefined : left, f.status === 'D' ? undefined : right]
+    }))
+    await vscode.commands.executeCommand('vscode.changes', this.s.all, list)
+  }
+
+  dispose() {
+    this.disposed = true
+    clearTimeout(this.timer)
+    for (const w of this.watchers.values()) w.dispose()
+    this.server.leave()
+  }
+}
+
+exports.activate = (context) => new App(context)
+exports.deactivate = () => {}

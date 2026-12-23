@@ -1,0 +1,72 @@
+{
+  "name": "orca-sidebar",
+  "displayName": "Orca Sidebar (unofficial)",
+  "description": "%description%",
+  "version": "0.3.0",
+  "publisher": "nimenta727",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": { "type": "git", "url": "https://github.com/Nimenta727/Orca-Sidebar.git" },
+  "bugs": { "url": "https://github.com/Nimenta727/Orca-Sidebar/issues" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Chat", "Other"],
+  "keywords": ["orca", "agent", "codex", "claude", "worktree"],
+  "main": "./extension.js",
+  "extensionKind": ["ui"],
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "%untrusted%" },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [{ "id": "orcaSidebarRight", "title": "Orca", "icon": "media/icon.svg" }],
+      "activitybar": [{ "id": "orcaSidebarLeft", "title": "Orca", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "orcaSidebarRight": [{ "type": "webview", "id": "orcaSidebar.main", "name": "Orca", "icon": "media/icon.svg", "when": "!orcaSidebar.left" }],
+      "orcaSidebarLeft": [{ "type": "webview", "id": "orcaSidebar.mainLeft", "name": "Orca", "icon": "media/icon.svg", "when": "orcaSidebar.left" }],
+      "scm": [{ "id": "orcaSidebar.changes", "name": "%view.changes%", "icon": "media/icon.svg" }]
+    },
+    "viewsWelcome": [{ "view": "orcaSidebar.changes", "contents": "%welcome.changes%" }],
+    "commands": [
+      { "command": "orcaSidebar.open", "title": "%cmd.open%", "category": "Orca", "icon": "media/icon.svg" },
+      { "command": "orcaSidebar.openInEditor", "title": "%cmd.openInEditor%", "category": "Orca", "icon": "$(link-external)" },
+      { "command": "orcaSidebar.reload", "title": "%cmd.reload%", "category": "Orca", "icon": "$(refresh)" },
+      { "command": "orcaSidebar.stop", "title": "%cmd.stop%", "category": "Orca" },
+      { "command": "orcaSidebar.showLog", "title": "%cmd.showLog%", "category": "Orca" },
+      { "command": "orcaSidebar.viewAll", "title": "%cmd.viewAll%", "category": "Orca", "icon": "$(diff-multiple)" },
+      { "command": "orcaSidebar.toggleFollow", "title": "%cmd.toggleFollow%", "category": "Orca", "icon": "$(eye)" },
+      { "command": "orcaSidebar.keep", "title": "%cmd.keep%", "category": "Orca", "icon": "$(check-all)" },
+      { "command": "orcaSidebar.undo", "title": "%cmd.undo%", "category": "Orca", "icon": "$(discard)" },
+      { "command": "orcaSidebar.openDiff", "title": "%cmd.openDiff%", "category": "Orca" }
+    ],
+    "menus": {
+      "commandPalette": [{ "command": "orcaSidebar.openDiff", "when": "false" }],
+      "view/title": [
+        { "command": "orcaSidebar.openInEditor", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@1" },
+        { "command": "orcaSidebar.reload", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@2" },
+        { "command": "orcaSidebar.showLog", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@1" },
+        { "command": "orcaSidebar.stop", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@2" },
+        { "command": "orcaSidebar.viewAll", "when": "view == orcaSidebar.changes", "group": "navigation@1" },
+        { "command": "orcaSidebar.toggleFollow", "when": "view == orcaSidebar.changes", "group": "navigation@2" },
+        { "command": "orcaSidebar.keep", "when": "view == orcaSidebar.changes", "group": "navigation@3" },
+        { "command": "orcaSidebar.undo", "when": "view == orcaSidebar.changes", "group": "navigation@4" }
+      ],
+      "view/item/context": [
+        { "command": "orcaSidebar.undo", "when": "view == orcaSidebar.changes", "group": "inline@2" },
+        { "command": "orcaSidebar.viewAll", "when": "view == orcaSidebar.changes && viewItem == space", "group": "inline@1" }
+      ]
+    },
+    "configuration": {
+      "title": "Orca Sidebar",
+      "properties": {
+        "orcaSidebar.followChanges": { "type": "boolean", "default": true, "markdownDescription": "%cfg.followChanges%" }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test --test-force-exit test/git.test.js test/package.test.js test/extension.test.js",
+    "vscode:uninstall": "node ./host/uninstall.js"
+  }
+}

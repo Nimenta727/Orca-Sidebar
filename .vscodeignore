@@ -1,0 +1,10 @@
+test/**
+docs/**
+scripts/**
+.github/**
+.git/**
+.gitignore
+.gitattributes
+ORCA_VERSION
+media/port.js
+*.vsix

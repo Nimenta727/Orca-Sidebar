@@ -1,0 +1,60 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        platform: [win32-x64, darwin-arm64, linux-x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: scripts/fetch-orca.sh "$(cat ORCA_VERSION)" "$RUNNER_TEMP/orca"
+      - run: scripts/package.sh "$RUNNER_TEMP/orca/squashfs-root/resources" ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'vsix-${{ matrix.platform }}', path: '*.vsix', retention-days: 14, compression-level: 0 }
+
+  test:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: win32-x64 }
+          - { os: macos-latest, platform: darwin-arm64 }
+          - { os: ubuntu-latest, platform: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: 'vsix-${{ matrix.platform }}', path: vsix }
+      - name: Use the runtime from the package
+        shell: bash
+        run: |
+          mkdir unpacked && cp vsix/*.vsix unpacked/p.zip && cd unpacked
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y p.zip > /dev/null; else unzip -q p.zip; fi
+          mv extension/runtime ../runtime
+      - run: npm install -g @openai/codex@0.180.0
+      - run: npm test
+      - run: npm install --no-save @vscode/test-electron
+      - name: Real VS Code
+        shell: bash
+        run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node test/smoke/run.js; else node test/smoke/run.js; fi
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: vsix, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" vsix/*.vsix --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }
