@@ -58,9 +58,19 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
 
   const vs = fakeVscode(dir)
   stop = activate(vs, root)
-  const { webview } = vs.openPanel()
+  const { webview, sent, send } = vs.openPanel()
   await wait(() => /<iframe/.test(webview.html) || (/id="start"/.test(webview.html) && assert.fail(webview.html.replace(/[\s\S]*<body>/, ''))), 'panel', 120000)
-  const address = /f\.src="([^"#]+)/.exec(webview.html)[1]
+  const nextLink = async () => {
+    const before = sent.length
+    send({ type: 'link' })
+    return (await wait(() => sent.slice(before).find((m) => m.link), 'link')).link
+  }
+  const link = await nextLink()
+  const address = link.split('#')[0]
+  assert.notEqual(await nextLink(), link, 'a moved panel signs in with a new link')
+  send({ type: 'open', url: 'https://claude.ai/x?a=b%3Dc' })
+  send({ type: 'open', url: 'file:///etc/passwd' })
+  assert.deepEqual(vs.calls.filter((c) => c[0] === 'external'), [['external', 'https://claude.ai/x?a=b%3Dc']])
   assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side$/)
   const page = await (await fetch(address)).text()
   assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js">/)

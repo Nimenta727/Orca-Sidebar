@@ -42,7 +42,27 @@
     }
   } catch {}
 
-  const tell = (type) => window.parent.postMessage({ orcaPort: type }, '*')
+  const tell = (type, extra) => window.parent.postMessage({ orcaPort: type, ...extra }, '*')
+
+  // A panel may not open windows, so links go to VS Code, which opens the real browser.
+  const outside = (url) => {
+    const link = new URL(String(url), location.href)
+    if (!/^(https?|mailto):$/.test(link.protocol) || link.origin === location.origin) return false
+    tell('open', { url: link.href })
+    return true
+  }
+  const openWindow = window.open.bind(window)
+  window.open = (url, ...rest) => {
+    try {
+      if (url && outside(url)) return null
+    } catch {}
+    return openWindow(url, ...rest)
+  }
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element && event.target.closest('a[href]')
+    if (link && !event.defaultPrevented && outside(link.href)) event.preventDefault()
+  })
+
   const watch = new MutationObserver(() => {
     const root = document.getElementById('root')
     if (root && root.textContent.trim()) {

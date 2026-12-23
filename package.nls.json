@@ -6,6 +6,7 @@
   "cmd.open": "Open Orca",
   "cmd.openInEditor": "Open Orca in Editor",
   "cmd.reload": "Reload",
+  "cmd.signIn": "Sign In to Claude or Codex…",
   "cmd.stop": "Stop Orca",
   "cmd.showLog": "Show Log",
   "cmd.viewAll": "View All Changes",

@@ -25,7 +25,8 @@ function fakeVscode(folder) {
     Disposable: class { constructor(f) { this.dispose = f } }, ThemeColor: class { constructor(id) { this.id = id } }, ThemeIcon: class { constructor(id) { this.id = id } }, TreeItem: class { constructor(label) { this.label = label } },
     RelativePattern: class {}, TabInputWebview: class {},
     FileType: { File: 1 }, FileSystemError: { NoPermissions: () => new Error('no') }, ConfigurationTarget: { Global: 1 }, TextEditorRevealType: {}, StatusBarAlignment: { Right: 2 }, TreeItemCollapsibleState: { Expanded: 2 }, ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 }, ViewColumn: { Active: -1 },
-    env: { language: 'zh-cn' },
+    env: { language: 'zh-cn', openExternal: async (u) => calls.push(['external', u]) },
+    extensions: { getExtension: () => undefined },
     commands: {
       registerCommand: (n, f) => (registered.set(n, f), none()),
       executeCommand: async (...a) => {
@@ -51,9 +52,10 @@ function fakeVscode(folder) {
   /** Opens the panel; returns what its page would hold and a way to answer as the page. */
   vs.openPanel = () => {
     const received = new Emitter()
-    const webview = { options: {}, html: '', postMessage() {}, onDidReceiveMessage: received.event }
+    const sent = []
+    const webview = { options: {}, html: '', postMessage: (m) => sent.push(m), onDidReceiveMessage: received.event }
     providers.get('orcaSidebar.main').resolveWebviewView({ webview, onDidDispose: none })
-    return { webview, send: (m) => received.fire(m) }
+    return { webview, sent, send: (m) => received.fire(m) }
   }
   return vs
 }

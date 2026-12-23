@@ -48,7 +48,7 @@ class App {
     }
     // One place per user, not per VS Code flavour, so every window shares one Orca.
     this.home = process.env.ORCA_SIDEBAR_HOME || path.join(os.homedir(), '.orca-sidebar')
-    this.server = new Server({ runtime: path.join(context.extensionPath, 'runtime'), home: this.home })
+    this.server = new Server({ runtime: path.join(context.extensionPath, 'runtime'), home: this.home, tools: this.bundledTools() })
     this.frames = new Set()
     this.watchers = new Map()
     this.saved = new Map()
@@ -82,6 +82,7 @@ class App {
       this.server.stop()
       for (const f of this.frames) this.message(f, this.s.stoppedTitle, '', true)
     })
+    command('signIn', () => this.signIn())
     command('showLog', async () => {
       const file = path.join(this.home, 'server.log')
       fs.existsSync(file) ? await vscode.window.showTextDocument(vscode.Uri.file(file)) : this.output.show()
@@ -107,6 +108,32 @@ class App {
     })
     // The right side bar takes extension views from VS Code 1.106; older versions use the left.
     vscode.commands.executeCommand('setContext', 'orcaSidebar.left', !this.right())
+  }
+
+  /** Agent programs that ship inside their own VS Code extensions, for people without a separate install. */
+  bundledTools() {
+    const inside = (id, ...parts) => {
+      const extension = vscode.extensions.getExtension(id)
+      return extension && path.join(extension.extensionPath, ...parts)
+    }
+    const system = { win32: 'windows', darwin: 'macos' }[process.platform] || 'linux'
+    const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
+    return [inside('anthropic.claude-code', 'resources', 'native-binary'), inside('openai.chatgpt', 'bin', `${system}-${arch}`)].filter((dir) => dir && fs.existsSync(dir))
+  }
+
+  /** Signs in with the agent's own program. Orca's in-panel Claude sign-in does not work on a Windows server. */
+  async signIn() {
+    const pick = await vscode.window.showQuickPick([
+      { label: 'Claude', line: 'claude auth login' },
+      { label: 'Codex', line: 'codex login' }
+    ], { placeHolder: this.s.signInWith })
+    if (!pick) return
+    const { env } = this.server
+    const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH'
+    const terminal = vscode.window.createTerminal({ name: `${this.s.signIn}: ${pick.label}`, env: { [key]: env[key] } })
+    terminal.show()
+    terminal.sendText(pick.line)
+    vscode.window.showInformationMessage(this.s.signInHint)
   }
 
   right() {
@@ -147,6 +174,10 @@ class App {
       else if (m.type === 'shown') {
         frame.state = 'shown'
         this.shown = true
+      } else if (m.type === 'link') this.sendLink(frame)
+      else if (m.type === 'open') {
+        // Given as text: parsing it here would re-encode sign-in addresses.
+        if (/^(https?:\/\/|mailto:)/i.test(m.url)) vscode.env.openExternal(m.url)
       } else if (m.type === 'note') this.output.appendLine(`panel: ${m.text}`)
     })
     this.load(frame)
@@ -181,29 +212,47 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
     this.message(frame, this.s.starting, this.s.startingHint, false)
     frame.state = 'starting'
     try {
-      await this.connect()
+      const { endpoint } = await this.connect()
+      if (!this.frames.has(frame)) return
+      frame.state = 'loading'
+      const origin = endpoint.replace(/^ws/, 'http')
+      // VS Code runs this page again whenever the panel moves, and Orca takes each link once,
+      // so the page asks for a new link every time it runs.
+      this.page(frame, '<iframe id="orca" allow="clipboard-read; clipboard-write; microphone; autoplay"></iframe>',
+        `const f=document.getElementById('orca'),origin=${JSON.stringify(origin)};
+addEventListener('securitypolicyviolation',e=>vscode.postMessage({type:'note',text:'blocked '+e.violatedDirective+' '+e.blockedURI.split('#')[0]}));
+addEventListener('message',e=>{const d=e.data||{};
+if(e.source===f.contentWindow){if(d.orcaPort==='shown')vscode.postMessage({type:'shown'});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)})}
+else if(d.link)f.src=d.link;else if('dark' in d)f.contentWindow.postMessage({orcaPort:'theme',dark:d.dark},origin)});
+vscode.postMessage({type:'link'})`,
+        `frame-src ${origin}`)
+    } catch (error) {
+      this.failed(frame, error)
+    }
+  }
+
+  failed(frame, error) {
+    this.output.appendLine(error.stack || error.message)
+    if (this.frames.has(frame)) this.message(frame, this.s.failed, error.code === 'no_runtime' ? this.s.e_no_runtime : error.message, true)
+  }
+
+  async sendLink(frame) {
+    try {
       // The interface opens on whichever project the server names as last used.
       const project = await this.project()
       if (project) await this.server.call('ui.set', { lastActiveRepoId: project.repoId, lastActiveWorktreeId: project.worktreeId })
-      const { url } = await this.server.link()
-      if (!this.frames.has(frame)) return
-      frame.state = 'loading'
-      const link = new URL(url)
+      const link = new URL((await this.server.link()).url)
       link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
       link.searchParams.set('place', frame.place)
-      const source = JSON.stringify(link.href).replace(/</g, '\\u003c')
-      this.page(frame, '<iframe id="orca" allow="clipboard-read; clipboard-write; microphone; autoplay"></iframe>',
-        `const f=document.getElementById('orca');f.onload=()=>vscode.postMessage({type:'note',text:'frame loaded'});addEventListener('securitypolicyviolation',e=>vscode.postMessage({type:'note',text:'blocked '+e.violatedDirective+' '+e.blockedURI.split('#')[0]}));f.src=${source};addEventListener('message',e=>{if(e.source===f.contentWindow){if(e.data&&e.data.orcaPort==='shown')vscode.postMessage({type:'shown'})}else if(e.data&&'dark' in e.data)f.contentWindow.postMessage({orcaPort:'theme',dark:e.data.dark},${JSON.stringify(link.origin)})})`,
-        `frame-src ${link.origin}`)
+      frame.webview.postMessage({ link: link.href })
     } catch (error) {
-      this.output.appendLine(error.stack || error.message)
-      if (this.frames.has(frame)) this.message(frame, this.s.failed, error.code === 'no_runtime' ? this.s.e_no_runtime : error.message, true)
+      this.failed(frame, error)
     }
   }
 
   async connect() {
     const state = await this.server.ensure()
-    if (this.live) return
+    if (this.live) return state
     const live = (this.live = new Live(this.server, path.join(this.home, 'changes')))
     this.pid = state.pid
     live.on('log', (t) => this.output.appendLine(t))
@@ -222,6 +271,7 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
     await this.firstRun()
     await this.addFolders()
     this.loop()
+    return state
   }
 
   /** Starts with Orca's own right panel and pop-up tips closed: in a side bar they cover the conversation. */

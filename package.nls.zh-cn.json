@@ -6,6 +6,7 @@
   "cmd.open": "打开 Orca",
   "cmd.openInEditor": "在编辑区打开 Orca",
   "cmd.reload": "重新加载",
+  "cmd.signIn": "登录 Claude 或 Codex…",
   "cmd.stop": "停止 Orca",
   "cmd.showLog": "查看日志",
   "cmd.viewAll": "查看全部更改",
