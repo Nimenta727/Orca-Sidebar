@@ -85,14 +85,26 @@
   const openProject = async () => {
     const id = query.get('worktree')
     if (!id) return
-    // The first page is only marked once loading is over, so this waits before looking.
+    // A slow computer can take many seconds to reach the first page, so this keeps looking for a while.
+    // It has to stay for a moment, because it also shows briefly while a project is still loading,
+    // and anything the person clicks themselves ends the wait.
+    let busy = false
+    const stop = (event) => event.isTrusted && (busy = true)
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, stop, { capture: true, once: true })
     await new Promise((r) => setTimeout(r, 2000))
-    if (!document.querySelector('[data-landing]')) return
+    let since = 0
+    const landed = await until(() => {
+      if (busy) return 'busy'
+      if (!document.querySelector('[data-landing]')) return void (since = 0)
+      since = since || Date.now()
+      return Date.now() - since >= 500 && 'landed'
+    }, 45000)
+    if (landed !== 'landed') return
     const row = () => document.querySelector(`[data-worktree-id="${CSS.escape(id)}"]`)
     const toggle = () => document.querySelector('button.sidebar-toggle:not(.sidebar-toggle-compact)')
     const opened = !row() && Boolean(toggle())
     if (opened) toggle().click()
-    const found = await until(row, 3000)
+    const found = await until(row, 15000)
     // The row's own content handles the click, so it starts from inside.
     let inside = found
     while (inside && inside.firstElementChild instanceof HTMLElement) inside = inside.firstElementChild
