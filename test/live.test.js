@@ -125,6 +125,22 @@ test('changes are accepted and undone one by one', async (t) => {
   assert.deepEqual([space.files, live.find(file)], [[], null], 'nothing is left once every change is settled')
 })
 
+test('undoing one change keeps LF when Git converts line endings', async (t) => {
+  const { dir, file, live, space, agent } = await start(t)
+  execFileSync('git', ['config', 'core.autocrlf', 'true'], { cwd: dir })
+  await live.refresh(space)
+  agent({})
+  await live.poll()
+  await space.busy
+  for (const eol of ['\n', '\r\n']) {
+    fs.writeFileSync(file, ['ONE', 'two', 'three', 'FOUR', ''].join(eol))
+    await live.refresh(space)
+    space.working = false
+    await live.undo(space, 'src/main.c', (await live.hunks(space, 'src/main.c'))[1].id)
+    assert.equal(fs.readFileSync(file, 'utf8'), ['ONE', 'two', 'three', 'four', ''].join(eol))
+  }
+})
+
 test('new and deleted files are settled as a whole', async (t) => {
   const { dir, file, live, space, agent } = await start(t)
   const made = path.join(dir, '新 文件.txt')
