@@ -121,16 +121,28 @@ class App {
     return [inside('anthropic.claude-code', 'resources', 'native-binary'), inside('openai.chatgpt', 'bin', `${system}-${arch}`)].filter((dir) => dir && fs.existsSync(dir))
   }
 
+  /** Orca downloads Kimi for itself, where no terminal would find it. */
+  ownTools() {
+    const kimi = path.join(this.home, 'data', 'agent-runtimes', 'kimi')
+    try {
+      return fs.readdirSync(kimi).map((version) => path.join(kimi, version))
+    } catch {
+      return []
+    }
+  }
+
   /** Signs in with the agent's own program. Orca's in-panel Claude sign-in does not work on a Windows server. */
   async signIn() {
     const pick = await vscode.window.showQuickPick([
       { label: 'Claude', line: 'claude auth login' },
-      { label: 'Codex', line: 'codex login' }
+      { label: 'Codex', line: 'codex login' },
+      { label: 'Kimi', line: 'kimi login' },
+      { label: 'Antigravity (Google Gemini)', line: 'agy login' }
     ], { placeHolder: this.s.signInWith })
     if (!pick) return
     const { env } = this.server
     const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH'
-    const terminal = vscode.window.createTerminal({ name: `${this.s.signIn}: ${pick.label}`, env: { [key]: env[key] } })
+    const terminal = vscode.window.createTerminal({ name: `${this.s.signIn}: ${pick.label}`, env: { [key]: [env[key], ...this.ownTools()].join(path.delimiter) } })
     terminal.show()
     terminal.sendText(pick.line)
     vscode.window.showInformationMessage(this.s.signInHint)

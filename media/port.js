@@ -85,7 +85,9 @@
   const openProject = async () => {
     const id = query.get('worktree')
     if (!id) return
-    if (await until(() => !document.querySelector('[data-landing]'), 3000)) return
+    // The first page is only marked once loading is over, so this waits before looking.
+    await new Promise((r) => setTimeout(r, 2000))
+    if (!document.querySelector('[data-landing]')) return
     const row = () => document.querySelector(`[data-worktree-id="${CSS.escape(id)}"]`)
     const toggle = () => document.querySelector('button.sidebar-toggle:not(.sidebar-toggle-compact)')
     const opened = !row() && Boolean(toggle())
