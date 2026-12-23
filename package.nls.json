@@ -12,9 +12,16 @@
   "cmd.viewAll": "View All Changes",
   "cmd.toggleFollow": "Toggle Live Follow",
   "cmd.toggleMarks": "Toggle Marks in Code",
-  "cmd.keep": "Keep All Changes",
+  "cmd.keep": "Accept Changes",
   "cmd.undo": "Undo Changes",
   "cmd.openDiff": "Open Change",
-  "cfg.followChanges": "Open the file and scroll to each change as an agent makes it.",
-  "cfg.markChanges": "Mark agents' changes inside the code: new lines in green, replaced or deleted code in red beside them. When off, live follow opens a diff instead."
+  "cfg.followChanges": "Open and scroll to each change as an agent makes it.",
+  "cfg.markChanges": "Mark agents' changes in the ordinary editor too: new lines in green, replaced or deleted code in red beside them.",
+  "cmd.acceptChange": "Accept This Change",
+  "cmd.undoChange": "Undo This Change",
+  "cmd.acceptFile": "Accept All Changes in This File",
+  "cmd.undoFile": "Undo All Changes in This File",
+  "cfg.followView": "How a change is opened as an agent makes it.",
+  "cfg.followView.diff": "The usual red and green diff, as for Git.",
+  "cfg.followView.file": "The file itself, with the changes marked in the code."
 }

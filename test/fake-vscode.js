@@ -22,11 +22,11 @@ function fakeVscode(folder) {
   const editors = new Emitter()
   const registered = new Map()
   const providers = new Map()
-  const config = { followChanges: true, markChanges: true }
+  const config = { followChanges: true, markChanges: true, followView: 'diff' }
   const vs = {
     calls, registered, providers, version: '1.107.0', Uri, Range, EventEmitter: Emitter,
     Disposable: class { constructor(f) { this.dispose = f } }, ThemeColor: class { constructor(id) { this.id = id } }, ThemeIcon: class { constructor(id) { this.id = id } }, TreeItem: class { constructor(label) { this.label = label } },
-    RelativePattern: class {}, TabInputWebview: class {}, TabInputText: class { constructor(uri) { this.uri = uri } }, MarkdownString: class { constructor(value) { this.value = value } }, OverviewRulerLane: { Left: 1 },
+    RelativePattern: class {}, TabInputWebview: class {}, TabInputTextDiff: class { constructor(original, modified) { Object.assign(this, { original, modified }) } }, CodeLens: class { constructor(range, command) { Object.assign(this, { range, command }) } }, FileChangeType: { Changed: 1 }, languages: { registerCodeLensProvider: (_s, p) => ((vs.lenses = p), none()) }, TabInputText: class { constructor(uri) { this.uri = uri } }, MarkdownString: class { constructor(value) { this.value = value } }, OverviewRulerLane: { Left: 1 },
     FileType: { File: 1 }, FileSystemError: { NoPermissions: () => new Error('no') }, ConfigurationTarget: { Global: 1 }, TextEditorRevealType: {}, StatusBarAlignment: { Right: 2 }, TreeItemCollapsibleState: { Expanded: 2 }, ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 }, ViewColumn: { Active: -1 },
     env: { language: 'zh-cn', openExternal: async (u) => calls.push(['external', u]) },
     extensions: { getExtension: () => undefined },
@@ -34,6 +34,7 @@ function fakeVscode(folder) {
       registerCommand: (n, f) => (registered.set(n, f), none()),
       executeCommand: async (...a) => {
         calls.push(a)
+        if (a[0] === 'vscode.diff') vs.window.tabGroups.all = [{ viewColumn: 1, tabs: [{ input: new vs.TabInputTextDiff(a[1], a[2]) }] }]
         if (a[0] === 'vscode.diff') vs.window.visibleTextEditors = [{ document: { uri: a[2] }, revealRange: (r) => calls.push(['reveal', r.start.line]), setDecorations: (_d, r) => calls.push(['decorate', r.length]) }]
       }
     },
@@ -42,10 +43,10 @@ function fakeVscode(folder) {
       getConfiguration: () => ({ get: (k) => config[k], update: async (k, v) => (config[k] = v) }),
       registerFileSystemProvider: (_s, p) => ((vs.files = p), none()),
       createFileSystemWatcher: () => ({ onDidChange: none, onDidCreate: none, onDidDelete: none, dispose() {} }),
-      onDidChangeWorkspaceFolders: none, onDidSaveTextDocument: none, onDidChangeTextDocument: none
+      onDidChangeWorkspaceFolders: none, textDocuments: [], onDidSaveTextDocument: none, onDidChangeTextDocument: none
     },
     window: {
-      visibleTextEditors: [], activeColorTheme: { kind: 2 }, tabGroups: { all: [] },
+      visibleTextEditors: [], activeColorTheme: { kind: 2 }, tabGroups: { all: [], onDidChangeTabs: none, onDidChangeTabGroups: none },
       createOutputChannel: () => ({ appendLine: (t) => calls.push(['log', t]), show() {}, dispose() {} }),
       createTextEditorDecorationType: (o) => ({ name: o.after ? 'removed' : o.borderColor ? 'added' : 'flash', dispose() {} }), createStatusBarItem: () => (vs.status = { show() { this.visible = true }, hide() { this.visible = false }, dispose() {} }),
       registerWebviewViewProvider: (id, p) => (providers.set(id, p), none()), createTreeView: (_i, o) => ((vs.tree = o.treeDataProvider), (vs.treeView = { dispose() {} })), registerFileDecorationProvider: (p) => ((vs.badges = p), none()), onDidChangeVisibleTextEditors: editors.event, onDidChangeActiveColorTheme: none,

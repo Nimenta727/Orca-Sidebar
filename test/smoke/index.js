@@ -50,10 +50,36 @@ exports.run = async () => {
   assert.match(app.status.text, /Claude .*main\.c/)
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('    int sum = 0;\n    int i;\n', '    int sum = 0;\n').replace('i <= n', 'i < n').replace('for (i', 'for (int i').replace('    int unused;\n', '').replace('    return 0;', '    printf("done\\n");\n    return 0;'))
   const editor = await wait(() => vscode.window.visibleTextEditors.find((e) => e.document.uri.fsPath === vscode.Uri.file(file).fsPath), 'the file opens by itself')
-  const marks = await wait(async () => { const m = await app.marks.one(editor); return m && m.added.length === 2 && m }, 'marks')
-  assert.deepEqual(marks.added.map((r) => r.start.line), [4, 12])
-  assert.deepEqual(marks.removed.map((r) => r.range.start.line), [4, 10])
-  assert.equal(vscode.window.activeTextEditor === undefined || vscode.window.activeTextEditor.document === editor.document, true)
+  // It opens as the usual red and green diff, with buttons above each change.
+  const input = await wait(() => vscode.window.tabGroups.activeTabGroup.activeTab.input instanceof vscode.TabInputTextDiff && vscode.window.tabGroups.activeTabGroup.activeTab.input, 'a diff')
+  assert.equal(input.modified.fsPath, editor.document.uri.fsPath)
+  assert.equal(vscode.workspace.getConfiguration('diffEditor').get('codeLens'), true)
+  const uri = input.modified
+  const buttons = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri)).filter((l) => l.command && l.command.command.startsWith('orcaSidebar.')).map((l) => ({ line: l.range.start.line, name: l.command.command.slice(12), press: () => vscode.commands.executeCommand(l.command.command, ...l.command.arguments) }))
+  const shown = async () => (await buttons()).map((b) => `${b.line} ${b.name}`)
+  await wait(async () => (await shown()).length === 8, 'buttons')
+  assert.deepEqual(await shown(), ['4 acceptChange', '4 undoChange', '4 acceptFile', '4 undoFile', '10 acceptChange', '10 undoChange', '12 acceptChange', '12 undoChange'])
   await new Promise((r) => setTimeout(r, 1000))
   if (process.platform === 'linux') require('child_process').spawnSync('import', ['-window', 'root', process.env.SMOKE_SHOT])
+
+  // Accepting moves the "before" side on; undoing changes the file.
+  const before = () => vscode.workspace.textDocuments.find((d) => d.uri.toString() === input.original.toString()).getText()
+  assert.match(before(), /int unused/)
+  await (await buttons()).find((b) => b.line === 10 && b.name === 'acceptChange').press()
+  await wait(() => !/int unused/.test(before()), 'the diff no longer shows the accepted change')
+  assert.deepEqual((await shown()).map((l) => l.split(' ')[0]), ['4', '4', '4', '4', '12', '12'])
+  app.server.call = call
+  await wait(() => !space.working, 'the agent is done')
+  await (await buttons()).find((b) => b.line === 12 && b.name === 'undoChange').press()
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /done/)
+  assert.match(fs.readFileSync(file, 'utf8'), /for \(int i = 1; i < n/)
+  await vscode.commands.executeCommand('orcaSidebar.acceptFile', uri)
+  await wait(async () => !space.files.length && !(await shown()).length, 'nothing left to settle')
+
+  // In the ordinary editor the same change would be marked in the code.
+  app.live.marks[space.path] = { 'main.c': (await require('child_process').execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: path.dirname(file), encoding: 'utf8' })).trim() }
+  const plain = await vscode.window.showTextDocument(uri)
+  const marks = await wait(async () => { const m = await app.marks.one(plain); return m && m.added.length && m }, 'marks')
+  assert.deepEqual(marks.added.map((r) => r.start.line), [4])
+  assert.deepEqual(marks.removed.map((r) => r.range.start.line), [4, 10])
 }

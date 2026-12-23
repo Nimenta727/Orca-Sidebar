@@ -6,26 +6,32 @@ const os = require('os')
 const path = require('path')
 const { Server } = require('./lib/server')
 const { Live } = require('./lib/live')
-const { Marks } = require('./lib/marks')
+const { Marks, Buttons } = require('./lib/marks')
 const { repoRoot } = require('./lib/git')
 const { stringsFor, format } = require('./lib/strings')
 
 const SCHEME = 'orca-sidebar-base'
 
-/** Files as they were, by snapshot, so VS Code decodes and highlights them as usual. */
+/** Files as they were before an agent's changes, so VS Code decodes and highlights them as usual. */
 class BaseFiles {
   constructor(app) {
     this.app = app
-    this.onDidChangeFile = new vscode.EventEmitter().event
+    this.changes = new vscode.EventEmitter()
+    this.onDidChangeFile = this.changes.event
+    this.times = new Map()
+  }
+  /** Views that are open show the new "before" once part of it is accepted. */
+  changed(uris) {
+    for (const uri of uris) this.times.set(uri.path, Date.now())
+    this.changes.fire(uris.map((uri) => ({ type: vscode.FileChangeType.Changed, uri })))
   }
   async readFile(uri) {
-    const [, id, tree, ...rest] = uri.path.split('/')
-    const space = tree !== 'none' && this.app.live && [...this.app.live.spaces.values()].find((s) => s.id === id)
-    const data = space && space.tracker && (await space.tracker.read(tree, rest.join('/')))
+    const found = uri.path.split('/')[2] === 'before' && this.app.place(uri)
+    const data = found && (await found.space.tracker.read(this.app.live.baseOf(found.space, found.path), found.path))
     return data ? new Uint8Array(data) : new Uint8Array()
   }
   async stat(uri) {
-    return { type: vscode.FileType.File, ctime: 0, mtime: 0, size: (await this.readFile(uri)).length }
+    return { type: vscode.FileType.File, ctime: 0, mtime: this.times.get(uri.path) || 1, size: (await this.readFile(uri)).length }
   }
   watch() { return new vscode.Disposable(() => {}) }
   readDirectory() { return [] }
@@ -57,7 +63,10 @@ class App {
     this.flash = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground'), overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.modifiedForeground') })
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90)
     this.status.command = 'orcaSidebar.viewAll'
-    this.marks = new Marks({ s: this.s, on: () => this.marking(), find: (file) => this.live && this.live.find(file), hunks: (space, file) => this.live.hunks(space, file), log: (t) => this.output.appendLine(t) })
+    const source = { s: this.s, find: (file) => this.live && this.live.find(file), hunks: (space, file) => this.live.hunks(space, file) }
+    this.marks = new Marks({ ...source, on: () => this.marking(), log: (t) => this.output.appendLine(t) })
+    this.buttons = new Buttons({ ...source, on: (uri) => this.marking() || this.inDiff(uri) })
+    this.before = new BaseFiles(this)
     this.badges = new vscode.EventEmitter()
     this.changesView = vscode.window.createTreeView('orcaSidebar.changes', { treeDataProvider: { onDidChangeTreeData: this.treeChanged.event, getChildren: (n) => this.children(n), getTreeItem: (n) => this.treeItem(n) } })
     const keep = { webviewOptions: { retainContextWhenHidden: true } }
@@ -66,7 +75,10 @@ class App {
       vscode.window.registerFileDecorationProvider({ onDidChangeFileDecorations: this.badges.event, provideFileDecoration: (uri) => this.badge(uri) }),
       vscode.window.registerWebviewViewProvider('orcaSidebar.main', this, keep),
       vscode.window.registerWebviewViewProvider('orcaSidebar.mainLeft', this, keep),
-      vscode.workspace.registerFileSystemProvider(SCHEME, new BaseFiles(this), { isReadonly: true, isCaseSensitive: true }),
+      vscode.languages.registerCodeLensProvider({ scheme: 'file' }, this.buttons),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.titleButtons()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.titleButtons()),
+      vscode.workspace.registerFileSystemProvider(SCHEME, this.before, { isReadonly: true, isCaseSensitive: true }),
       vscode.workspace.onDidSaveTextDocument((d) => this.saved.set(d.uri.fsPath, Date.now())),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.live && this.addFolders()),
       vscode.window.onDidChangeActiveColorTheme(() => this.theme()),
@@ -102,6 +114,7 @@ class App {
       await vscode.workspace.getConfiguration('orcaSidebar').update('markChanges', on, vscode.ConfigurationTarget.Global)
       vscode.window.setStatusBarMessage(on ? this.s.marksOn : this.s.marksOff, 3000)
       await this.marks.paint()
+      this.buttons.changed.fire()
     })
     command('openDiff', (node) => {
       if (typeof node !== 'string') return this.diff(node.space, node.file)
@@ -109,17 +122,49 @@ class App {
       const file = found && found.space.files.find((f) => f.path === found.path)
       if (file) return this.diff(found.space, file)
     })
+    const settled = (found, file) => {
+      if (vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.scheme === 'file' && this.live.relative(found.space, d.uri.fsPath) === file)) throw Object.assign(new Error(file), { code: 'unsaved' })
+    }
+    const undo = async (space, file) => {
+      this.live.requireIdle(space)
+      settled({ space }, file)
+      if ((await vscode.window.showWarningMessage(format(this.s.q_undo_one, file), { modal: true }, this.s.undo)) === this.s.undo) await this.live.undo(space, file)
+    }
     command('keep', async (node) => {
-      for (const space of node && node.space ? [node.space] : this.changed()) await this.live.keep(space)
+      for (const space of node && node.space ? [node.space] : this.changed()) await this.live.keep(space, node && node.file && node.file.path)
     })
     command('undo', async (node) => {
+      if (node && node.file) return undo(node.space, node.file.path)
       const spaces = node && node.space ? [node.space] : this.changed()
-      const count = node && node.file ? 1 : spaces.reduce((n, s) => n + s.files.length, 0)
+      const count = spaces.reduce((n, s) => n + this.live.undoable(s).length, 0)
       if (!count) return
-      for (const space of spaces) this.live.requireIdle(space)
-      const text = node && node.file ? format(this.s.q_undo_one, node.file.path) : format(this.s.q_undo, count)
-      if ((await vscode.window.showWarningMessage(text, { modal: true }, this.s.undo)) !== this.s.undo) return
-      for (const space of spaces) await this.live.undo(space, node && node.file && node.file.path)
+      for (const space of spaces) {
+        this.live.requireIdle(space)
+        for (const f of this.live.undoable(space)) settled({ space }, f.path)
+      }
+      if ((await vscode.window.showWarningMessage(format(this.s.q_undo, count), { modal: true }, this.s.undo)) !== this.s.undo) return
+      for (const space of spaces) await this.live.undo(space)
+    })
+    // From the buttons in a file: `at` is its path, or the address VS Code passes for the title bar.
+    const here = (at) => this.place(typeof at === 'string' ? vscode.Uri.file(at) : at || this.shownFile())
+    command('acceptChange', async (at, id) => {
+      const found = here(at)
+      if (found) await this.live.keep(found.space, found.path, id)
+    })
+    command('undoChange', async (at, id) => {
+      const found = here(at)
+      if (!found) return
+      this.live.requireIdle(found.space)
+      settled(found, found.path)
+      await this.live.undo(found.space, found.path, id)
+    })
+    command('acceptFile', async (at) => {
+      const found = here(at)
+      if (found) await this.live.keep(found.space, found.path)
+    })
+    command('undoFile', async (at) => {
+      const found = here(at)
+      if (found) await undo(found.space, found.path)
     })
     // The right side bar takes extension views from VS Code 1.106; older versions use the left.
     vscode.commands.executeCommand('setContext', 'orcaSidebar.left', !this.right())
@@ -303,9 +348,16 @@ vscode.postMessage({type:'link'})`,
       this.watchers.delete(space.path)
       this.show()
     })
+    live.on('base', (space, files) => {
+      this.before.changed(files.map((f) => this.beforeUri(space, f)))
+      this.buttons.changed.fire()
+      this.marks.paint()
+    })
     live.on('changes', (space, change) => {
       this.show()
       this.marks.paint()
+      this.buttons.changed.fire()
+      this.titleButtons()
       if (this.following() && change.agents.length) this.follow(space, change).catch((e) => this.output.appendLine(`follow: ${e.message}`))
     })
     await this.firstRun()
@@ -451,10 +503,41 @@ vscode.postMessage({type:'link'})`,
     return item
   }
 
+  /** `before` follows what has been accepted; `none` is always empty. */
+  beforeUri(space, file, kind = 'before') {
+    return vscode.Uri.from({ scheme: SCHEME, path: `/${space.id}/${kind}/${file}` })
+  }
+
   uris(space, file) {
-    const base = (tree) => vscode.Uri.from({ scheme: SCHEME, path: `/${space.id}/${tree}/${file.path}` })
     const real = vscode.Uri.file(path.join(space.top, file.path))
-    return { real, left: base(file.status === 'A' ? 'none' : space.base), right: file.status === 'D' ? base('none') : real }
+    return { real, left: this.beforeUri(space, file.path), right: file.status === 'D' ? this.beforeUri(space, file.path, 'none') : real }
+  }
+
+  /** The tracked file behind an address, if an agent changed it. */
+  place(uri) {
+    if (!uri || !this.live) return null
+    if (uri.scheme === 'file') return this.live.find(uri.fsPath)
+    if (uri.scheme !== SCHEME) return null
+    const [, id, , ...rest] = uri.path.split('/')
+    const space = [...this.live.spaces.values()].find((s) => s.id === id && s.ready)
+    return space ? { space, path: rest.join('/') } : null
+  }
+
+  /** The file in front, as a plain editor or as a diff. */
+  shownFile() {
+    const tab = vscode.window.tabGroups.activeTabGroup && vscode.window.tabGroups.activeTabGroup.activeTab
+    return tab && tab.input && (tab.input.modified || tab.input.uri)
+  }
+
+  /** Whether a file is open as a diff somewhere; its buttons are always wanted there. */
+  inDiff(uri) {
+    return vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputTextDiff && t.input.modified.toString() === uri.toString()))
+  }
+
+  /** The accept and undo buttons in the title bar appear only over a changed file. */
+  titleButtons() {
+    const found = this.place(this.shownFile())
+    vscode.commands.executeCommand('setContext', 'orcaSidebar.reviewing', Boolean(found && found.space.files.some((f) => f.path === found.path)))
   }
 
   async diff(space, file, options = {}) {
@@ -471,7 +554,7 @@ vscode.postMessage({type:'link'})`,
     const place = { preserveFocus: true, preview: true, ...(editorGroup ? { viewColumn: editorGroup.viewColumn === 1 ? 2 : 1 } : {}) }
     const { real } = this.uris(space, file)
     let editor
-    if (this.marking() && file.status !== 'D') {
+    if (vscode.workspace.getConfiguration('orcaSidebar').get('followView') === 'file' && file.status !== 'D') {
       editor = await vscode.window.showTextDocument(real, place)
     } else {
       await this.diff(space, file, place)

@@ -12,7 +12,7 @@ VS Code 窗口 ── extension.js ──┬─ 侧栏网页 ── 内嵌 ─�
 | `host/host.js` | 后台守护：所有窗口共用一个 Orca，最后一个窗口关闭后结束它和它的终端 |
 | `lib/server.js` | 启动或加入后台，通过 Orca 的本机通道发请求 |
 | `lib/live.js` | 跟踪 Agent 所在的文件夹，报告每次改动、是不是 Agent 改的、正在改哪个文件 |
-| `lib/marks.js` | 在普通编辑器里标出 Agent 的改动 |
+| `lib/marks.js` | 在普通编辑器里标出 Agent 的改动；每处改动上方的接受、撤销按钮 |
 | `lib/git.js` | 快照与撤销，使用自己的索引和对象目录，不碰暂存区和提交 |
 | `media/port.js` | 对原版界面唯一的改动：主题跟随 VS Code，窄栏默认收起两侧面板 |
 | `scripts/` | 从官方发布包拼装 `runtime/`，逐个文件核对官方校验值 |
