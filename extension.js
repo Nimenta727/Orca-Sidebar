@@ -244,6 +244,10 @@ vscode.postMessage({type:'link'})`,
       const link = new URL((await this.server.link()).url)
       link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
       link.searchParams.set('place', frame.place)
+      if (project) {
+        link.searchParams.set('repo', project.repoId)
+        link.searchParams.set('worktree', project.worktreeId)
+      }
       frame.webview.postMessage({ link: link.href })
     } catch (error) {
       this.failed(frame, error)

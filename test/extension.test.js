@@ -71,7 +71,7 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   send({ type: 'open', url: 'https://claude.ai/x?a=b%3Dc' })
   send({ type: 'open', url: 'file:///etc/passwd' })
   assert.deepEqual(vs.calls.filter((c) => c[0] === 'external'), [['external', 'https://claude.ai/x?a=b%3Dc']])
-  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side$/)
+  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side&repo=[^&]+&worktree=.+$/)
   const page = await (await fetch(address)).text()
   assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js">/)
   assert.equal((await fetch(new URL('./assets/orca-sidebar-port.js', address))).status, 200)

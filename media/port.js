@@ -40,6 +40,17 @@
       localStorage.setItem(key, JSON.stringify({ ...ui, sidebarOpen: false, rightSidebarOpen: false }))
       localStorage.setItem('orca-sidebar.layout', '1')
     }
+    // Opens on the project that VS Code has open. The server is told too; the page reads this copy first.
+    if (query.get('worktree')) {
+      const key = 'orca.web.ui.v1'
+      const ui = JSON.parse(localStorage.getItem(key) || '{}')
+      localStorage.setItem(key, JSON.stringify({ ...ui, lastActiveRepoId: query.get('repo'), lastActiveWorktreeId: query.get('worktree') }))
+      // A page that was closed while loading leaves records with nothing open, one per server.
+      for (const name of Object.keys(localStorage).filter((k) => k.startsWith('orca.web.workspaceSession.v1'))) {
+        const session = JSON.parse(localStorage.getItem(name))
+        localStorage.setItem(name, JSON.stringify({ ...session, activeRepoId: query.get('repo'), activeWorktreeId: query.get('worktree') }))
+      }
+    }
   } catch {}
 
   const tell = (type, extra) => window.parent.postMessage({ orcaPort: type, ...extra }, '*')
@@ -63,11 +74,39 @@
     if (link && !event.defaultPrevented && outside(link.href)) event.preventDefault()
   })
 
+  // Orca sometimes starts on its empty first page all the same; then its own project list is used.
+  const until = async (find, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+      const found = find()
+      if (found) return found
+    }
+    return null
+  }
+  const openProject = async () => {
+    const id = query.get('worktree')
+    if (!id) return
+    if (await until(() => !document.querySelector('[data-landing]'), 3000)) return
+    const row = () => document.querySelector(`[data-worktree-id="${CSS.escape(id)}"]`)
+    const toggle = () => document.querySelector('button.sidebar-toggle:not(.sidebar-toggle-compact)')
+    const opened = !row() && Boolean(toggle())
+    if (opened) toggle().click()
+    const found = await until(row, 3000)
+    // The row's own content handles the click, so it starts from inside.
+    let inside = found
+    while (inside && inside.firstElementChild instanceof HTMLElement) inside = inside.firstElementChild
+    if (inside) inside.click()
+    if (opened) {
+      await until(() => !document.querySelector('[data-landing]'), 2000)
+      await new Promise((r) => setTimeout(r, 300))
+      toggle().click()
+    }
+  }
   const watch = new MutationObserver(() => {
     const root = document.getElementById('root')
     if (root && root.textContent.trim()) {
       watch.disconnect()
       tell('shown')
+      openProject()
     }
   })
   watch.observe(document, { childList: true, subtree: true })
