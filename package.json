@@ -2,7 +2,7 @@
   "name": "orca-sidebar",
   "displayName": "Orca Sidebar (unofficial)",
   "description": "%description%",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "nimenta727",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -68,7 +68,7 @@
     }
   },
   "scripts": {
-    "test": "node --test --test-force-exit test/git.test.js test/package.test.js test/extension.test.js",
+    "test": "node --test --test-force-exit test/git.test.js test/package.test.js test/signin.test.js test/extension.test.js",
     "vscode:uninstall": "node ./host/uninstall.js"
   }
 }

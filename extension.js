@@ -121,14 +121,16 @@ class App {
     return [inside('anthropic.claude-code', 'resources', 'native-binary'), inside('openai.chatgpt', 'bin', `${system}-${arch}`)].filter((dir) => dir && fs.existsSync(dir))
   }
 
-  /** Orca downloads Kimi for itself, where no terminal would find it. */
+  /** Programs that Orca finds by itself but a terminal may not: Antigravity's install folders, and Orca's own copy of Kimi. */
   ownTools() {
+    const user = os.homedir()
+    const dirs = [path.join(user, '.gemini', 'bin'), path.join(user, '.local', 'bin')]
+    if (process.platform === 'win32') dirs.unshift(path.join(process.env.LOCALAPPDATA || path.join(user, 'AppData', 'Local'), 'agy', 'bin'))
     const kimi = path.join(this.home, 'data', 'agent-runtimes', 'kimi')
     try {
-      return fs.readdirSync(kimi).map((version) => path.join(kimi, version))
-    } catch {
-      return []
-    }
+      dirs.push(...fs.readdirSync(kimi).map((version) => path.join(kimi, version)))
+    } catch {}
+    return dirs.filter((dir) => fs.existsSync(dir))
   }
 
   /** Signs in with the agent's own program. Orca's in-panel Claude sign-in does not work on a Windows server. */

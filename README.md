@@ -9,7 +9,7 @@
 ## 安装
 
 1. 准备好 [Git](https://git-scm.com/) 和至少一个 Agent 的命令行程序，例如 `npm install -g @openai/codex`。已有的登录和配置会直接沿用。
-2. 下载与你的系统对应的 `.vsix`（Windows 选 `win32-x64`）。
+2. 在 [Releases](https://github.com/Nimenta727/Orca-Sidebar/releases) 下载与你的系统对应的 `.vsix`：Windows 选 `win32-x64`，Apple 芯片的 Mac 选 `darwin-arm64`，Linux 选 `linux-x64`。
 3. VS Code 扩展面板右上角 `…` → **从 VSIX 安装…** → 选择文件。
 4. 打开一个项目文件夹，点右侧栏的 Orca 图标。右侧栏没显示时按 `Ctrl+Alt+B`。
 
@@ -23,6 +23,15 @@ VS Code 1.106 及以上显示在右侧栏；1.90 到 1.105 显示在左侧活动
 - **关闭**：关掉所有 VS Code 窗口后，Orca 会随之结束，**正在运行的 Agent 和终端也会停止**。也可以用命令“Orca: 停止 Orca”。
 
 > Orca 默认让 Agent 以较高权限运行，可能不逐步询问就修改文件和执行命令。想改成逐步确认，在 Orca 的“设置 → Agents”里调整。
+
+## 登录遇到问题
+
+| 现象 | 原因和办法 |
+|---|---|
+| Antigravity 登录时终端提示找不到 `agy` | 0.3.2 及更早版本的问题，升级到 0.3.3。仍然找不到时，说明 `agy` 不在它的默认安装目录里，把所在目录加入系统 PATH 后重启 VS Code。 |
+| Kimi 提示 “Authentication required”，重新登录也没用 | 可能是账号的套餐不含 Kimi Code。完整提示里有 “Your current subscription does not have access to Kimi Code” 时就是这个原因，需要开通套餐，或换一个已开通的账号运行 `kimi login`。 |
+| 找不到 Gemini | Orca 的 Gemini 需要单独安装 `gemini` 命令。已经装了 Antigravity 的话，直接用 Antigravity。 |
+| Claude 在 Orca 设置里登录失败 | 改用面板标题栏的人像图标登录。 |
 
 ## 没有的功能
 
