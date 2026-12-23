@@ -58,14 +58,14 @@ exports.run = async () => {
   const buttons = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri)).filter((l) => l.command && l.command.command.startsWith('orcaSidebar.')).map((l) => ({ line: l.range.start.line, name: l.command.command.slice(12), press: () => vscode.commands.executeCommand(l.command.command, ...l.command.arguments) }))
   const shown = async () => (await buttons()).map((b) => `${b.line} ${b.name}`)
   await wait(async () => (await shown()).length === 8, 'buttons')
-  assert.deepEqual(await shown(), ['4 acceptChange', '4 undoChange', '4 acceptFile', '4 undoFile', '10 acceptChange', '10 undoChange', '12 acceptChange', '12 undoChange'])
+  assert.deepEqual(await shown(), ['4 acceptChange', '4 undoChange', '4 acceptFile', '4 undoFile', '11 acceptChange', '11 undoChange', '12 acceptChange', '12 undoChange'])
   await new Promise((r) => setTimeout(r, 1000))
   if (process.platform === 'linux') require('child_process').spawnSync('import', ['-window', 'root', process.env.SMOKE_SHOT])
 
   // Accepting moves the "before" side on; undoing changes the file.
   const before = () => vscode.workspace.textDocuments.find((d) => d.uri.toString() === input.original.toString()).getText()
   assert.match(before(), /int unused/)
-  await (await buttons()).find((b) => b.line === 10 && b.name === 'acceptChange').press()
+  await (await buttons()).find((b) => b.line === 11 && b.name === 'acceptChange').press()
   await wait(() => !/int unused/.test(before()), 'the diff no longer shows the accepted change')
   assert.deepEqual((await shown()).map((l) => l.split(' ')[0]), ['4', '4', '4', '4', '12', '12'])
   app.server.call = call
