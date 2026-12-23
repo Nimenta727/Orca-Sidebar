@@ -38,6 +38,13 @@ class App {
     this.context = context
     this.s = stringsFor(vscode.env.language)
     this.output = vscode.window.createOutputChannel('Orca Sidebar')
+    this.lines = []
+    const print = this.output.appendLine.bind(this.output)
+    this.output.appendLine = (text) => {
+      this.lines.push(text)
+      if (this.lines.length > 200) this.lines.shift()
+      print(text)
+    }
     // One place per user, not per VS Code flavour, so every window shares one Orca.
     this.home = process.env.ORCA_SIDEBAR_HOME || path.join(os.homedir(), '.orca-sidebar')
     this.server = new Server({ runtime: path.join(context.extensionPath, 'runtime'), home: this.home })
@@ -136,7 +143,10 @@ class App {
         this.stopped = false
         this.load(frame)
       } else if (m.type === 'log') vscode.commands.executeCommand('orcaSidebar.showLog')
-      else if (m.type === 'shown') this.shown = true
+      else if (m.type === 'shown') {
+        frame.state = 'shown'
+        this.shown = true
+      } else if (m.type === 'note') this.output.appendLine(`panel: ${m.text}`)
     })
     this.load(frame)
   }
@@ -168,6 +178,7 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
 
   async load(frame) {
     this.message(frame, this.s.starting, this.s.startingHint, false)
+    frame.state = 'starting'
     try {
       await this.connect()
       // The interface opens on whichever project the server names as last used.
@@ -175,12 +186,13 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
       if (project) await this.server.call('ui.set', { lastActiveRepoId: project.repoId, lastActiveWorktreeId: project.worktreeId })
       const { url } = await this.server.link()
       if (!this.frames.has(frame)) return
+      frame.state = 'loading'
       const link = new URL(url)
       link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
       link.searchParams.set('place', frame.place)
       const source = JSON.stringify(link.href).replace(/</g, '\\u003c')
       this.page(frame, '<iframe id="orca" allow="clipboard-read; clipboard-write; microphone; autoplay"></iframe>',
-        `const f=document.getElementById('orca');f.src=${source};addEventListener('message',e=>{if(e.source===f.contentWindow){if(e.data&&e.data.orcaPort==='shown')vscode.postMessage({type:'shown'})}else if(e.data&&'dark' in e.data)f.contentWindow.postMessage({orcaPort:'theme',dark:e.data.dark},${JSON.stringify(link.origin)})})`,
+        `const f=document.getElementById('orca');f.onload=()=>vscode.postMessage({type:'note',text:'frame loaded'});addEventListener('securitypolicyviolation',e=>vscode.postMessage({type:'note',text:'blocked '+e.violatedDirective+' '+e.blockedURI.split('#')[0]}));f.src=${source};addEventListener('message',e=>{if(e.source===f.contentWindow){if(e.data&&e.data.orcaPort==='shown')vscode.postMessage({type:'shown'})}else if(e.data&&'dark' in e.data)f.contentWindow.postMessage({orcaPort:'theme',dark:e.data.dark},${JSON.stringify(link.origin)})})`,
         `frame-src ${link.origin}`)
     } catch (error) {
       this.output.appendLine(error.stack || error.message)

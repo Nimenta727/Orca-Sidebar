@@ -47,6 +47,9 @@ jobs:
       - name: Real VS Code
         shell: bash
         run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node test/smoke/run.js; else node test/smoke/run.js; fi
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: 'screen-${{ matrix.platform }}', path: screen.png, if-no-files-found: ignore, retention-days: 3 }
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
