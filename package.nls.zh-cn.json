@@ -11,8 +11,10 @@
   "cmd.showLog": "查看日志",
   "cmd.viewAll": "查看全部更改",
   "cmd.toggleFollow": "开关实时跟随",
+  "cmd.toggleMarks": "开关代码内标注",
   "cmd.keep": "保留全部更改",
   "cmd.undo": "撤销更改",
   "cmd.openDiff": "打开更改",
-  "cfg.followChanges": "Agent 修改代码时，自动打开实时对比并滚动到改动处。"
+  "cfg.followChanges": "Agent 修改代码时，自动打开文件并滚动到改动处。",
+  "cfg.markChanges": "在代码里直接标出 Agent 的改动：新增的行标绿，被替换或删除的代码用红字显示在旁边。关闭后，实时跟随改为打开对比窗口。"
 }

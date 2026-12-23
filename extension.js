@@ -6,6 +6,7 @@ const os = require('os')
 const path = require('path')
 const { Server } = require('./lib/server')
 const { Live } = require('./lib/live')
+const { Marks } = require('./lib/marks')
 const { repoRoot } = require('./lib/git')
 const { stringsFor, format } = require('./lib/strings')
 
@@ -56,12 +57,15 @@ class App {
     this.flash = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.findMatchHighlightBackground'), overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.modifiedForeground') })
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90)
     this.status.command = 'orcaSidebar.viewAll'
+    this.marks = new Marks({ s: this.s, on: () => this.marking(), find: (file) => this.live && this.live.find(file), hunks: (space, file) => this.live.hunks(space, file), log: (t) => this.output.appendLine(t) })
+    this.badges = new vscode.EventEmitter()
+    this.changesView = vscode.window.createTreeView('orcaSidebar.changes', { treeDataProvider: { onDidChangeTreeData: this.treeChanged.event, getChildren: (n) => this.children(n), getTreeItem: (n) => this.treeItem(n) } })
     const keep = { webviewOptions: { retainContextWhenHidden: true } }
     context.subscriptions.push(
-      this.output, this.flash, this.status,
+      this.output, this.flash, this.status, this.marks, this.changesView,
+      vscode.window.registerFileDecorationProvider({ onDidChangeFileDecorations: this.badges.event, provideFileDecoration: (uri) => this.badge(uri) }),
       vscode.window.registerWebviewViewProvider('orcaSidebar.main', this, keep),
       vscode.window.registerWebviewViewProvider('orcaSidebar.mainLeft', this, keep),
-      vscode.window.registerTreeDataProvider('orcaSidebar.changes', { onDidChangeTreeData: this.treeChanged.event, getChildren: (n) => this.children(n), getTreeItem: (n) => this.treeItem(n) }),
       vscode.workspace.registerFileSystemProvider(SCHEME, new BaseFiles(this), { isReadonly: true, isCaseSensitive: true }),
       vscode.workspace.onDidSaveTextDocument((d) => this.saved.set(d.uri.fsPath, Date.now())),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.live && this.addFolders()),
@@ -93,7 +97,18 @@ class App {
       await vscode.workspace.getConfiguration('orcaSidebar').update('followChanges', on, vscode.ConfigurationTarget.Global)
       vscode.window.setStatusBarMessage(on ? this.s.followOn : this.s.followOff, 3000)
     })
-    command('openDiff', (node) => this.diff(node.space, node.file))
+    command('toggleMarks', async () => {
+      const on = !this.marking()
+      await vscode.workspace.getConfiguration('orcaSidebar').update('markChanges', on, vscode.ConfigurationTarget.Global)
+      vscode.window.setStatusBarMessage(on ? this.s.marksOn : this.s.marksOff, 3000)
+      await this.marks.paint()
+    })
+    command('openDiff', (node) => {
+      if (typeof node !== 'string') return this.diff(node.space, node.file)
+      const found = this.live && this.live.find(node)
+      const file = found && found.space.files.find((f) => f.path === found.path)
+      if (file) return this.diff(found.space, file)
+    })
     command('keep', async (node) => {
       for (const space of node && node.space ? [node.space] : this.changed()) await this.live.keep(space)
     })
@@ -157,6 +172,10 @@ class App {
 
   following() {
     return vscode.workspace.getConfiguration('orcaSidebar').get('followChanges')
+  }
+
+  marking() {
+    return vscode.workspace.getConfiguration('orcaSidebar').get('markChanges')
   }
 
   async guard(run) {
@@ -273,6 +292,8 @@ vscode.postMessage({type:'link'})`,
     if (this.live) return state
     const live = (this.live = new Live(this.server, path.join(this.home, 'changes')))
     this.pid = state.pid
+    // A file the person just saved is their change, not an agent's.
+    live.mine = (file) => Date.now() - (this.saved.get(vscode.Uri.file(file).fsPath) || 0) < 3000
     live.on('log', (t) => this.output.appendLine(t))
     live.on('tracked', (space) => this.watch(space))
     live.on('state', () => this.show())
@@ -284,7 +305,8 @@ vscode.postMessage({type:'link'})`,
     })
     live.on('changes', (space, change) => {
       this.show()
-      if (this.following() && change.latest.length) this.follow(space, change).catch((e) => this.output.appendLine(`follow: ${e.message}`))
+      this.marks.paint()
+      if (this.following() && change.agents.length) this.follow(space, change).catch((e) => this.output.appendLine(`follow: ${e.message}`))
     })
     await this.firstRun()
     await this.addFolders()
@@ -344,7 +366,8 @@ vscode.postMessage({type:'link'})`,
         if (this.misses === 3 && !this.stopped && !this.server.state()) for (const f of this.frames) this.load(f)
         if (error.code !== 'offline') this.output.appendLine(`poll: ${error.message}`)
       }
-      this.timer = setTimeout(step, 1500)
+      // Quick looks while agents work, so the file being edited is named in time.
+      this.timer = setTimeout(step, this.live && [...this.live.spaces.values()].some((s) => s.working) ? 500 : 1500)
     }
     step()
   }
@@ -374,9 +397,29 @@ vscode.postMessage({type:'link'})`,
     const files = spaces.flatMap((s) => s.files)
     const sum = (k) => files.reduce((n, f) => n + (f[k] || 0), 0)
     const working = this.live && [...this.live.spaces.values()].some((s) => s.working)
-    this.status.text = `${working ? '$(sync~spin)' : '$(diff-multiple)'} Orca ${files.length} +${sum('added')} −${sum('removed')}`
-    this.status.tooltip = format(this.s.statusTip, files.length)
+    const doing = this.doing()
+    const lines = doing.map((d) => format(this.s.editing, d.agent, d.path || d.name))
+    const now = doing.length ? format(this.s.editing, doing[0].agent, doing[0].name) + (doing.length > 1 ? ` (+${doing.length - 1})` : '') : `Orca ${files.length}`
+    // The status bar reads $(name) as an icon.
+    this.status.text = `${working ? '$(sync~spin)' : '$(diff-multiple)'} ${now.replace(/\$\(/g, '$ (')} +${sum('added')} −${sum('removed')}`
+    this.status.tooltip = [...lines, format(this.s.statusTip, files.length)].join('\n')
+    this.changesView.message = lines.join('\n') || undefined
+    const editing = new Map(doing.filter((d) => d.path).map((d) => [vscode.Uri.file(path.join(d.space.tracker.root, d.path)).toString(), d]))
+    const touched = [...new Set([...editing.keys(), ...(this.editing || new Map()).keys()])].filter((k) => !this.editing || !this.editing.has(k) || !editing.has(k))
+    this.editing = editing
+    if (touched.length) this.badges.fire(touched.map((k) => vscode.Uri.parse(k)))
     files.length || working ? this.status.show() : this.status.hide()
+  }
+
+  /** What agents are editing right now, over all folders. */
+  doing() {
+    return this.live ? [...this.live.spaces.values()].flatMap((space) => space.doing.map((d) => ({ ...d, space }))) : []
+  }
+
+  /** Marks the file being edited in the Explorer and on its tab. */
+  badge(uri) {
+    const d = this.editing && this.editing.get(uri.toString())
+    return d && { badge: '✎', tooltip: format(this.s.editing, d.agent, d.name), color: new vscode.ThemeColor('charts.yellow') }
   }
 
   children(node) {
@@ -400,7 +443,9 @@ vscode.postMessage({type:'link'})`,
     item.resourceUri = vscode.Uri.file(path.join(space.tracker.root, file.path))
     const folder = path.posix.dirname(file.path)
     item.description = `${file.added === null ? '' : `+${file.added} −${file.removed} `}${folder === '.' ? '' : folder}`
-    item.iconPath = new vscode.ThemeIcon({ A: 'diff-added', D: 'diff-removed' }[file.status] || 'diff-modified', new vscode.ThemeColor({ A: 'gitDecoration.addedResourceForeground', D: 'gitDecoration.deletedResourceForeground' }[file.status] || 'gitDecoration.modifiedResourceForeground'))
+    const editor = space.doing.find((d) => d.path === file.path)
+    if (editor) item.description = `${format(this.s.editingHere, editor.agent)} ${item.description}`
+    item.iconPath = editor ? new vscode.ThemeIcon('sync~spin') : new vscode.ThemeIcon({ A: 'diff-added', D: 'diff-removed' }[file.status] || 'diff-modified', new vscode.ThemeColor({ A: 'gitDecoration.addedResourceForeground', D: 'gitDecoration.deletedResourceForeground' }[file.status] || 'gitDecoration.modifiedResourceForeground'))
     item.contextValue = 'file'
     item.command = { command: 'orcaSidebar.openDiff', title: '', arguments: [{ space, file }] }
     return item
@@ -417,22 +462,27 @@ vscode.postMessage({type:'link'})`,
     await vscode.commands.executeCommand('vscode.diff', left, right, `${path.posix.basename(file.path)} (${this.s.before} ↔ ${this.s.now})`, { preview: true, ...options })
   }
 
-  /** Shows the newest change without taking the keyboard. */
-  async follow(space, { previous, current, latest }) {
-    const recent = () => Date.now() - space.activeAt < 6000
-    if (!recent()) await this.live.poll().catch(() => {})
-    if (!recent()) return
-    const moved = latest.map((f) => space.files.find((x) => x.path === f.path)).filter((f) => f && f.added !== null)
-    // A file the person just saved is their change, not an agent's.
-    const file = moved.reverse().find((f) => Date.now() - (this.saved.get(this.uris(space, f).real.fsPath) || 0) > 3000)
+  /** Shows an agent's newest change without taking the keyboard. */
+  async follow(space, { previous, current, agents }) {
+    const file = agents.map((f) => space.files.find((x) => x.path === f.path)).reverse().find((f) => f && f.added !== null)
     if (!file) return
     const editorGroup = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputWebview && /orcaSidebar\.editor$/.test(t.input.viewType)))
-    // With Orca open as an editor, the diff goes beside it instead of over it.
-    await this.diff(space, file, { preserveFocus: true, ...(editorGroup ? { viewColumn: editorGroup.viewColumn === 1 ? 2 : 1 } : {}) })
-    if (file.status === 'D') return
+    // With Orca open as an editor, the file goes beside it instead of over it.
+    const place = { preserveFocus: true, preview: true, ...(editorGroup ? { viewColumn: editorGroup.viewColumn === 1 ? 2 : 1 } : {}) }
     const { real } = this.uris(space, file)
-    const ranges = (await space.tracker.changedLines(previous, current, file.path)).map((r) => new vscode.Range(r.start - 1, 0, r.end - 1, 0))
-    const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === real.toString())
+    let editor
+    if (this.marking() && file.status !== 'D') {
+      editor = await vscode.window.showTextDocument(real, place)
+    } else {
+      await this.diff(space, file, place)
+      if (file.status === 'D') return
+      editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === real.toString())
+    }
+    const last = editor && editor.document.lineCount - 1
+    const ranges = (await space.tracker.hunks(previous, current, file.path)).map(({ start, count }) => {
+      const line = Math.max(0, start - 1)
+      return new vscode.Range(Math.min(last, line), 0, Math.min(last, line + Math.max(1, count) - 1), 0)
+    })
     if (!editor || !ranges.length) return
     editor.revealRange(ranges[0], vscode.TextEditorRevealType.InCenterIfOutsideViewport)
     editor.setDecorations(this.flash, ranges)

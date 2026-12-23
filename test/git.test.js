@@ -39,7 +39,7 @@ test('tracks edits, new, deleted and Chinese-named files without touching the re
   const now = await t.snapshot()
   const files = await t.changes(base, now)
   assert.deepEqual(files.map((f) => [f.status, f.path, f.added, f.removed]).sort(), [['A', '新 文件.txt', 1, 0], ['D', 'mine.txt', 0, 1], ['M', 'a.txt', 2, 1]])
-  assert.deepEqual(await t.changedLines(base, now, 'a.txt'), [{ start: 2, end: 2 }, { start: 4, end: 4 }])
+  assert.deepEqual(await t.hunks(base, now, 'a.txt'), [{ start: 2, count: 1, before: ['2'] }, { start: 4, count: 1, before: [] }])
   assert.equal(String(await t.read(base, 'mine.txt')), 'my unsaved work\n')
   assert.equal(await t.read(base, '新 文件.txt'), null)
 

@@ -11,8 +11,10 @@
   "cmd.showLog": "Show Log",
   "cmd.viewAll": "View All Changes",
   "cmd.toggleFollow": "Toggle Live Follow",
+  "cmd.toggleMarks": "Toggle Marks in Code",
   "cmd.keep": "Keep All Changes",
   "cmd.undo": "Undo Changes",
   "cmd.openDiff": "Open Change",
-  "cfg.followChanges": "Open the live diff and scroll to each change as an agent makes it."
+  "cfg.followChanges": "Open the file and scroll to each change as an agent makes it.",
+  "cfg.markChanges": "Mark agents' changes inside the code: new lines in green, replaced or deleted code in red beside them. When off, live follow opens a diff instead."
 }

@@ -1,5 +1,6 @@
 'use strict'
 // The part of the VS Code API the extension uses, recording what it asks for.
+const fs = require('fs')
 const path = require('path')
 class Emitter {
   constructor() { this.listeners = new Set(); this.event = (f) => (this.listeners.add(f), { dispose: () => this.listeners.delete(f) }) }
@@ -10,6 +11,7 @@ class Uri {
   static file(p) { return new Uri('file', p) }
   static from({ scheme, path: p }) { return new Uri(scheme, p) }
   static joinPath(u, ...parts) { return new Uri(u.scheme, path.join(u.path, ...parts)) }
+  static parse(t) { return new Uri(t.slice(0, t.indexOf(':')), t.slice(t.indexOf(':') + 1)) }
   toString() { return `${this.scheme}:${this.path}` }
 }
 class Range { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d } } }
@@ -17,13 +19,14 @@ const none = () => ({ dispose() {} })
 
 function fakeVscode(folder) {
   const calls = []
+  const editors = new Emitter()
   const registered = new Map()
   const providers = new Map()
-  const config = { followChanges: true }
+  const config = { followChanges: true, markChanges: true }
   const vs = {
     calls, registered, providers, version: '1.107.0', Uri, Range, EventEmitter: Emitter,
     Disposable: class { constructor(f) { this.dispose = f } }, ThemeColor: class { constructor(id) { this.id = id } }, ThemeIcon: class { constructor(id) { this.id = id } }, TreeItem: class { constructor(label) { this.label = label } },
-    RelativePattern: class {}, TabInputWebview: class {},
+    RelativePattern: class {}, TabInputWebview: class {}, TabInputText: class { constructor(uri) { this.uri = uri } }, MarkdownString: class { constructor(value) { this.value = value } }, OverviewRulerLane: { Left: 1 },
     FileType: { File: 1 }, FileSystemError: { NoPermissions: () => new Error('no') }, ConfigurationTarget: { Global: 1 }, TextEditorRevealType: {}, StatusBarAlignment: { Right: 2 }, TreeItemCollapsibleState: { Expanded: 2 }, ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 }, ViewColumn: { Active: -1 },
     env: { language: 'zh-cn', openExternal: async (u) => calls.push(['external', u]) },
     extensions: { getExtension: () => undefined },
@@ -39,15 +42,28 @@ function fakeVscode(folder) {
       getConfiguration: () => ({ get: (k) => config[k], update: async (k, v) => (config[k] = v) }),
       registerFileSystemProvider: (_s, p) => ((vs.files = p), none()),
       createFileSystemWatcher: () => ({ onDidChange: none, onDidCreate: none, onDidDelete: none, dispose() {} }),
-      onDidChangeWorkspaceFolders: none, onDidSaveTextDocument: none
+      onDidChangeWorkspaceFolders: none, onDidSaveTextDocument: none, onDidChangeTextDocument: none
     },
     window: {
       visibleTextEditors: [], activeColorTheme: { kind: 2 }, tabGroups: { all: [] },
       createOutputChannel: () => ({ appendLine: (t) => calls.push(['log', t]), show() {}, dispose() {} }),
-      createTextEditorDecorationType: none, createStatusBarItem: () => (vs.status = { show() { this.visible = true }, hide() { this.visible = false }, dispose() {} }),
-      registerWebviewViewProvider: (id, p) => (providers.set(id, p), none()), registerTreeDataProvider: (_i, p) => ((vs.tree = p), none()), onDidChangeActiveColorTheme: none,
+      createTextEditorDecorationType: (o) => ({ name: o.after ? 'removed' : o.borderColor ? 'added' : 'flash', dispose() {} }), createStatusBarItem: () => (vs.status = { show() { this.visible = true }, hide() { this.visible = false }, dispose() {} }),
+      registerWebviewViewProvider: (id, p) => (providers.set(id, p), none()), createTreeView: (_i, o) => ((vs.tree = o.treeDataProvider), (vs.treeView = { dispose() {} })), registerFileDecorationProvider: (p) => ((vs.badges = p), none()), onDidChangeVisibleTextEditors: editors.event, onDidChangeActiveColorTheme: none,
       setStatusBarMessage() {}, showErrorMessage: async (t) => calls.push(['error', t]), showInformationMessage: async (t) => calls.push(['info', t]), showWarningMessage: async (t, _o, yes) => (calls.push(['confirm', t]), yes)
     }
+  }
+  /** Opens a file as an ordinary editor that remembers its marks. */
+  vs.window.showTextDocument = async (uri, options) => {
+    calls.push(['show', uri, options])
+    const lines = () => fs.readFileSync(uri.fsPath, 'utf8').split('\n')
+    const editor = {
+      viewColumn: 1, marks: [], revealRange: (r) => calls.push(['reveal', r.start.line]), setDecorations: (type, list) => editor.marks.push([type.name, list]),
+      document: { uri, isDirty: false, languageId: 'text', get lineCount() { return lines().length }, lineAt: (n) => ({ range: new Range(n, 0, n, lines()[n].length) }) }
+    }
+    vs.window.visibleTextEditors = [editor]
+    vs.window.tabGroups.all = [{ viewColumn: 1, tabs: [], activeTab: { input: new vs.TabInputText(uri) } }]
+    editors.fire(vs.window.visibleTextEditors)
+    return editor
   }
   /** Opens the panel; returns what its page would hold and a way to answer as the page. */
   vs.openPanel = () => {

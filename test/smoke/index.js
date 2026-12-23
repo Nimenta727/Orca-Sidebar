@@ -26,4 +26,34 @@ exports.run = async () => {
     assert.ok(Date.now() < end, 'Orca\'s interface appears in the panel')
     await new Promise((r) => setTimeout(r, 200))
   }
+
+  // An agent's edit, made here by hand while the folder counts as worked in, is marked in the file itself.
+  const wait = async (check, what) => {
+    for (const stop = Date.now() + 30000; ; await new Promise((r) => setTimeout(r, 200))) {
+      const value = await check()
+      if (value) return value
+      assert.ok(Date.now() < stop, what)
+    }
+  }
+  const file = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'main.c')
+  const space = await wait(() => app.live && [...app.live.spaces.values()].find((s) => s.ready), 'the folder is tracked')
+  await space.busy
+  // Orca itself knows of no agent here, so its answer is replaced.
+  const { call } = app.server
+  app.server.call = async (method, ...rest) => {
+    const answer = await call.call(app.server, method, ...rest)
+    if (method === 'worktree.ps') for (const w of answer.worktrees) w.agents = [{ paneKey: 'p', state: 'working', agentType: 'claude', updatedAt: Date.now(), toolName: 'Edit', toolInput: file }]
+    return answer
+  }
+  const row = await wait(() => space.doing[0], 'the file being edited is named')
+  assert.deepEqual([row.agent, row.path], ['Claude', 'main.c'])
+  assert.match(app.status.text, /Claude .*main\.c/)
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('    int sum = 0;\n    int i;\n', '    int sum = 0;\n').replace('i <= n', 'i < n').replace('for (i', 'for (int i').replace('    int unused;\n', '').replace('    return 0;', '    printf("done\\n");\n    return 0;'))
+  const editor = await wait(() => vscode.window.visibleTextEditors.find((e) => e.document.uri.fsPath === vscode.Uri.file(file).fsPath), 'the file opens by itself')
+  const marks = await wait(async () => { const m = await app.marks.one(editor); return m && m.added.length === 2 && m }, 'marks')
+  assert.deepEqual(marks.added.map((r) => r.start.line), [4, 12])
+  assert.deepEqual(marks.removed.map((r) => r.range.start.line), [4, 10])
+  assert.equal(vscode.window.activeTextEditor === undefined || vscode.window.activeTextEditor.document === editor.document, true)
+  await new Promise((r) => setTimeout(r, 1000))
+  if (process.platform === 'linux') require('child_process').spawnSync('import', ['-window', 'root', process.env.SMOKE_SHOT])
 }

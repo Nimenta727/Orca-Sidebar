@@ -81,13 +81,17 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   if (hasCodex) {
     await wait(() => fs.existsSync(path.join(home, 'changes', 'bases.json')), 'first look at the folder')
     await server.cli('agent', 'launch', '--agent=codex', '--surface=chat', `--worktree=id:${rows[0].worktreeId}`, '--prompt=MAKEFILE')
-    const diff = await wait(() => vs.calls.find((c) => c[0] === 'vscode.diff'), 'live diff').catch(async (error) => {
+    const shown = await wait(() => vs.calls.find((c) => c[0] === 'show'), 'live follow').catch(async (error) => {
       const agents = await server.cli('agent', 'list')
       const said = agents.agents[0] ? await server.cli('agent', 'read', agents.agents[0].orcaSessionId) : agents
       throw new Error(`${error.message}\n${JSON.stringify(said)}\n${vs.calls.filter((c) => c[0] === 'log').join('\n')}`)
     })
-    assert.ok(diff[2].fsPath.endsWith('hello.py'))
-    assert.equal(diff[4].preserveFocus, true)
+    assert.ok(shown[1].fsPath.endsWith('hello.py'))
+    assert.equal(shown[2].preserveFocus, true)
+    const green = () => { const m = vs.window.visibleTextEditors[0].marks.filter((x) => x[0] === 'added').pop(); return m && m[1].length && m[1] }
+    assert.deepEqual((await wait(green, 'marks in the file', 5000)).map((r) => [r.start.line, r.end.line]), [[0, 1]])
+    assert.match(vs.status.text, /Codex 正在改 hello\.py/)
+    assert.equal(vs.badges.provideFileDecoration(shown[1]).badge, '✎')
     await wait(async () => (await server.cli('agent', 'list')).agents.every((a) => a.state === 'done'), 'end of turn')
     await new Promise((r) => setTimeout(r, 2500))
     assert.deepEqual(vs.tree.getChildren().map((n) => n.file.path), ['hello.py'])
