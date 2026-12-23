@@ -69,6 +69,7 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   assert.equal(rows.length, 1, 'the open folder is a project in Orca')
 
   if (hasCodex) {
+    await wait(() => fs.existsSync(path.join(home, 'changes', 'bases.json')), 'first look at the folder')
     await server.cli('agent', 'launch', '--agent=codex', '--surface=chat', `--worktree=id:${rows[0].worktreeId}`, '--prompt=MAKEFILE')
     const diff = await wait(() => vs.calls.find((c) => c[0] === 'vscode.diff'), 'live diff').catch(async (error) => {
       const agents = await server.cli('agent', 'list')

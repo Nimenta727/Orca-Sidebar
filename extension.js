@@ -6,6 +6,7 @@ const os = require('os')
 const path = require('path')
 const { Server } = require('./lib/server')
 const { Live } = require('./lib/live')
+const { repoRoot } = require('./lib/git')
 const { stringsFor, format } = require('./lib/strings')
 
 const SCHEME = 'orca-sidebar-base'
@@ -235,15 +236,18 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
     }
   }
 
+  folders() {
+    return (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath)
+  }
+
   /** The folders open here become projects in Orca, as if added from its own "add project". */
   async addFolders() {
-    const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath)
-    await this.live.setFolders(folders)
-    for (const dir of folders) {
-      const space = this.live.spaces.get(path.resolve(dir))
-      if (!space || !space.ready || !space.tracker.isRepo) continue
+    // The first look at a large project takes a while; Orca's interface does not wait for it.
+    this.live.setFolders(this.folders()).catch((error) => this.output.appendLine(`track: ${error.message}`))
+    for (const dir of this.folders()) {
       try {
-        await this.server.cli('repo', 'add', '--path', space.tracker.root)
+        const root = await repoRoot(dir)
+        if (root) await this.server.cli('repo', 'add', '--path', root)
       } catch (error) {
         this.output.appendLine(`add ${dir}: ${error.message}`)
       }
@@ -252,12 +256,12 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
 
   /** Orca's own record of the first folder open here. */
   async project() {
-    const [first] = this.live.folders
-    const space = first && this.live.spaces.get(path.resolve(first))
-    if (!space || !space.tracker) return null
+    const [first] = this.folders()
+    const root = first && (await repoRoot(first).catch(() => null))
+    if (!root) return null
     const { worktrees } = await this.server.call('worktree.ps', { limit: 200 })
     const plain = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p))
-    return worktrees.find((w) => (!w.hostId || w.hostId === 'local') && w.repoId && plain(w.path) === plain(space.tracker.root)) || null
+    return worktrees.find((w) => (!w.hostId || w.hostId === 'local') && w.repoId && plain(w.path) === plain(root)) || null
   }
 
   loop() {
@@ -347,7 +351,9 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
 
   /** Shows the newest change without taking the keyboard. */
   async follow(space, { previous, current, latest }) {
-    if (Date.now() - space.activeAt > 6000) return
+    const recent = () => Date.now() - space.activeAt < 6000
+    if (!recent()) await this.live.poll().catch(() => {})
+    if (!recent()) return
     const moved = latest.map((f) => space.files.find((x) => x.path === f.path)).filter((f) => f && f.added !== null)
     // A file the person just saved is their change, not an agent's.
     const file = moved.reverse().find((f) => Date.now() - (this.saved.get(this.uris(space, f).real.fsPath) || 0) > 3000)

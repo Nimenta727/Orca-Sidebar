@@ -9,7 +9,7 @@ runTests({
   version: process.argv[2] || 'stable',
   extensionDevelopmentPath: path.join(__dirname, '..', '..'),
   extensionTestsPath: __dirname,
-  extensionTestsEnv: { ORCA_SIDEBAR_HOME: path.join(dir, 'home'), SMOKE_SHOT: path.join(process.cwd(), 'screen.png') },
+  extensionTestsEnv: { ORCA_SIDEBAR_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'osb-home-')), SMOKE_SHOT: path.join(process.cwd(), 'screen.png') },
   launchArgs: [dir, '--disable-extensions', '--disable-workspace-trust']
 }).catch((error) => {
   console.error(error)
