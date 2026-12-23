@@ -23,6 +23,14 @@ const wait = async (check, what, ms = 60000) => {
   }
 }
 
+/** Processes of the bundled Orca, or of the agents it started. */
+function leftOver() {
+  const list = process.platform === 'win32'
+    ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.ExecutablePath) $($_.CommandLine)" }'], { encoding: 'utf8', maxBuffer: 1 << 25 })
+    : execFileSync('ps', ['-axo', 'pid,ppid,command'], { encoding: 'utf8' })
+  return list.split(/\r?\n/).filter((l) => (l.includes(runtime) || /codex.*app-server|codex\.exe/.test(l)) && !/powershell|ps -axo/.test(l)).map((l) => l.trim().slice(0, 400))
+}
+
 test('Orca opens in the panel, its edits show live, undo works, and it ends with the window', { skip: !fs.existsSync(runtime), timeout: 240000 }, async (t) => {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), '.orca-sidebar-test-')))
   const dir = path.join(top, '我的 项目')
@@ -83,4 +91,6 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   stop()
   stop = () => {}
   await wait(() => gone(pid) && gone(terminals), 'Orca ends after the window', 40000)
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.deepEqual(leftOver(), [], 'nothing keeps running')
 })
