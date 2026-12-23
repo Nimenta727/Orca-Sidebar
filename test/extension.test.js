@@ -76,12 +76,25 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   send({ type: 'open', url: 'https://claude.ai/x?a=b%3Dc' })
   send({ type: 'open', url: 'file:///etc/passwd' })
   assert.deepEqual(vs.calls.filter((c) => c[0] === 'external'), [['external', 'https://claude.ai/x?a=b%3Dc']])
-  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side&repo=[^&]+&worktree=.+$/)
+  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side&trim=1&repo=[^&]+&worktree=.+$/)
   const page = await (await fetch(address)).text()
   assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js">/)
   assert.equal((await fetch(new URL('./assets/orca-sidebar-port.js', address))).status, 200)
   const rows = (await server.call('worktree.ps', { limit: 10 })).worktrees
   assert.equal(rows.length, 1, 'the open folder is a project in Orca')
+
+  // Files clicked in Orca open in VS Code, at their line; Orca hears when one cannot.
+  const hand = async (what) => {
+    const from = [vs.calls.length, sent.length]
+    send({ type: 'editor', id: 7, ...what })
+    const reply = await wait(() => sent.slice(from[1]).find((m) => m.id === 7), 'answer')
+    return [reply.ok, vs.calls.slice(from[0]).filter((c) => c[0] !== 'log').map((c) => c[0])]
+  }
+  assert.deepEqual(await hand({ action: 'file', path: path.join(dir, 'a.txt'), line: 1, column: 1 }), [true, ['vscode.open']])
+  assert.deepEqual(vs.calls.filter((c) => c[0] === 'vscode.open').pop()[2].selection.start, { line: 0, character: 0 })
+  assert.deepEqual(await hand({ action: 'file', path: path.join(dir, 'gone.txt') }), [false, []])
+  assert.deepEqual(await hand({ action: 'file', path: 'a.txt' }), [false, []])
+  assert.deepEqual(await hand({ action: 'workbench.action.quit' }), [false, []])
 
   if (hasCodex) {
     await wait(() => fs.existsSync(path.join(home, 'changes', 'bases.json')), 'first look at the folder')

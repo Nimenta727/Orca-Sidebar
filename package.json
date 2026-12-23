@@ -2,7 +2,7 @@
   "name": "orca-sidebar",
   "displayName": "Orca Sidebar (unofficial)",
   "description": "%description%",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "nimenta727",
   "author": { "name": "Nimenta727", "url": "https://github.com/Nimenta727" },
   "license": "MIT",
@@ -35,6 +35,7 @@
       { "command": "orcaSidebar.openInEditor", "title": "%cmd.openInEditor%", "category": "Orca", "icon": "$(link-external)" },
       { "command": "orcaSidebar.reload", "title": "%cmd.reload%", "category": "Orca", "icon": "$(refresh)" },
       { "command": "orcaSidebar.signIn", "title": "%cmd.signIn%", "category": "Orca", "icon": "$(account)" },
+      { "command": "orcaSidebar.toggleSimple", "title": "%cmd.toggleSimple%", "category": "Orca" },
       { "command": "orcaSidebar.stop", "title": "%cmd.stop%", "category": "Orca" },
       { "command": "orcaSidebar.showLog", "title": "%cmd.showLog%", "category": "Orca" },
       { "command": "orcaSidebar.viewAll", "title": "%cmd.viewAll%", "category": "Orca", "icon": "$(diff-multiple)" },
@@ -64,6 +65,7 @@
         { "command": "orcaSidebar.openInEditor", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@1" },
         { "command": "orcaSidebar.reload", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@2" },
         { "command": "orcaSidebar.signIn", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@3" },
+        { "command": "orcaSidebar.toggleSimple", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@0" },
         { "command": "orcaSidebar.showLog", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@1" },
         { "command": "orcaSidebar.stop", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@2" },
         { "command": "orcaSidebar.viewAll", "when": "view == orcaSidebar.changes", "group": "navigation@1" },
@@ -82,6 +84,7 @@
     "configuration": {
       "title": "Orca Sidebar",
       "properties": {
+        "orcaSidebar.simpleView": { "type": "boolean", "default": true, "markdownDescription": "%cfg.simpleView%" },
         "orcaSidebar.followChanges": { "type": "boolean", "default": true, "markdownDescription": "%cfg.followChanges%" },
         "orcaSidebar.markChanges": { "type": "boolean", "default": true, "markdownDescription": "%cfg.markChanges%" },
         "orcaSidebar.followView": { "type": "string", "enum": ["diff", "file"], "default": "diff", "enumDescriptions": ["%cfg.followView.diff%", "%cfg.followView.file%"], "markdownDescription": "%cfg.followView%" }

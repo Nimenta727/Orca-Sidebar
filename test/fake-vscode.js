@@ -14,7 +14,8 @@ class Uri {
   static parse(t) { return new Uri(t.slice(0, t.indexOf(':')), t.slice(t.indexOf(':') + 1)) }
   toString() { return `${this.scheme}:${this.path}` }
 }
-class Range { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d } } }
+class Position { constructor(a, b) { this.line = a; this.character = b } }
+class Range { constructor(a, b, c, d) { if (typeof a === "object") [a, b, c, d] = [a.line, a.character, b.line, b.character]; this.start = { line: a, character: b }; this.end = { line: c, character: d } } }
 const none = () => ({ dispose() {} })
 
 function fakeVscode(folder) {
@@ -22,9 +23,9 @@ function fakeVscode(folder) {
   const editors = new Emitter()
   const registered = new Map()
   const providers = new Map()
-  const config = { followChanges: true, markChanges: true, followView: 'diff' }
+  const config = { followChanges: true, markChanges: true, simpleView: true, followView: 'diff' }
   const vs = {
-    calls, registered, providers, version: '1.107.0', Uri, Range, EventEmitter: Emitter,
+    calls, registered, providers, version: '1.107.0', Uri, Range, Position, EventEmitter: Emitter,
     Disposable: class { constructor(f) { this.dispose = f } }, ThemeColor: class { constructor(id) { this.id = id } }, ThemeIcon: class { constructor(id) { this.id = id } }, TreeItem: class { constructor(label) { this.label = label } },
     RelativePattern: class {}, TabInputWebview: class {}, TabInputTextDiff: class { constructor(original, modified) { Object.assign(this, { original, modified }) } }, CodeLens: class { constructor(range, command) { Object.assign(this, { range, command }) } }, FileChangeType: { Changed: 1 }, languages: { registerCodeLensProvider: (_s, p) => ((vs.lenses = p), none()) }, TabInputText: class { constructor(uri) { this.uri = uri } }, MarkdownString: class { constructor(value) { this.value = value } }, OverviewRulerLane: { Left: 1 },
     FileType: { File: 1 }, FileSystemError: { NoPermissions: () => new Error('no') }, ConfigurationTarget: { Global: 1 }, TextEditorRevealType: {}, StatusBarAlignment: { Right: 2 }, TreeItemCollapsibleState: { Expanded: 2 }, ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 }, ViewColumn: { Active: -1 },
@@ -43,7 +44,7 @@ function fakeVscode(folder) {
       getConfiguration: () => ({ get: (k) => config[k], update: async (k, v) => (config[k] = v) }),
       registerFileSystemProvider: (_s, p) => ((vs.files = p), none()),
       createFileSystemWatcher: () => ({ onDidChange: none, onDidCreate: none, onDidDelete: none, dispose() {} }),
-      onDidChangeWorkspaceFolders: none, textDocuments: [], onDidSaveTextDocument: none, onDidChangeTextDocument: none
+      onDidChangeWorkspaceFolders: none, onDidChangeConfiguration: none, textDocuments: [], onDidSaveTextDocument: none, onDidChangeTextDocument: none
     },
     window: {
       visibleTextEditors: [], activeColorTheme: { kind: 2 }, tabGroups: { all: [], onDidChangeTabs: none, onDidChangeTabGroups: none },

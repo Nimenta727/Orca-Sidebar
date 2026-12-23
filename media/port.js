@@ -74,6 +74,113 @@
     if (link && !event.defaultPrevented && outside(link.href)) event.preventDefault()
   })
 
+  // Files, search and Git are VS Code's own job, so the panel keeps what is about agents and hands the rest over.
+  const trim = query.get('trim') === '1'
+  const ELSEWHERE = { explorer: 'explorer', search: 'explorer', 'source-control': 'scm', 'pr-checks': 'scm', ports: null }
+  // A bot's page has its own Files tab, for the bot's notes; those are in no VS Code folder.
+  const onBotPage = () => Boolean(document.querySelector('[data-activity-item-id="bot-connectors"]'))
+  if (trim) {
+    const style = document.createElement('style')
+    const tab = (id) => `[data-activity-item-id="${id}"]`
+    style.textContent = `:root:not(:has(${tab('bot-connectors')})) ${tab('explorer')},${['source-control', 'pr-checks', 'ports'].map(tab).join()},
+[data-create-row-item="markdown"],[data-create-row-item="open-markdown"],[data-create-row-item^="plugin-file:"]{display:none!important}`
+    document.head.append(style)
+  }
+
+  // VS Code says whether it could open a file; if not (on another computer, say), Orca shows it after all.
+  const waiting = new Map()
+  let asked = 0
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || !event.data || event.data.orcaPort !== 'opened') return
+    const settle = waiting.get(event.data.id)
+    waiting.delete(event.data.id)
+    if (settle) settle(event.data.ok)
+  })
+  const ask = (action, detail) => tell('editor', { action, ...detail })
+  const askFile = (detail, otherwise) => {
+    const id = ++asked
+    waiting.set(id, (ok) => ok || otherwise())
+    ask('file', { ...detail, id })
+  }
+
+  const handOver = (store) => {
+    const { openFile, openFileForLink, openMarkdownPreview, openDiff, setRightSidebarTab, setPendingEditorReveal, openModal, updateSettings } = store.getState()
+    const elsewhere = (file) => file.externalSshTargetId || file.terminalArtifactGrantId
+    let link = null
+    store.setState({
+      openFile: (file, options) => {
+        if (elsewhere(file) || (file.mode && file.mode !== 'edit') || (options && options.selection === 'none')) return openFile(file, options)
+        askFile({ path: file.filePath }, () => openFile(file, options))
+        return Promise.resolve(undefined)
+      },
+      openFileForLink: (file, options, intent, onShown, isCurrent) => {
+        if (elsewhere(file)) return openFileForLink(file, options, intent, onShown, isCurrent)
+        // The line comes separately, once the caller believes the file is on screen.
+        const mine = (link = { path: file.filePath })
+        const send = () => {
+          if (mine.sent) return
+          mine.sent = true
+          if (link === mine) link = null
+          askFile({ path: mine.path, line: mine.line, column: mine.column }, () => openFileForLink(file, options, intent, onShown, isCurrent))
+        }
+        mine.send = send
+        const state = store.getState()
+        const shown = ((state.unifiedTabsByWorktree || {})[file.worktreeId] || [])[0]
+        if (shown && onShown) onShown({ fileId: shown.entityId, viewStateId: shown.id, groupId: shown.groupId })
+        setTimeout(send, 150)
+        return null
+      },
+      setPendingEditorReveal: (reveal) => {
+        if (!link || !reveal || reveal.filePath !== link.path) return link && !reveal ? undefined : setPendingEditorReveal(reveal)
+        Object.assign(link, { line: reveal.line, column: reveal.column })
+        link.send()
+      },
+      openMarkdownPreview: (file, options) => {
+        if (elsewhere(file)) return openMarkdownPreview(file, options)
+        askFile({ path: file.filePath }, () => openMarkdownPreview(file, options))
+        return true
+      },
+      openDiff: (worktree, path, ...rest) => askFile({ path, diff: true }, () => openDiff(worktree, path, ...rest)),
+      openAllDiffs: () => ask('changes'),
+      revealInExplorer: (_worktree, path) => ask('reveal', { path }),
+      showRightSidebarFiles: () => ask('explorer'),
+      showRightSidebarSearch: (what) => ask('search', { query: (what && what.query) || '', include: (what && what.includePattern) || '' }),
+      setRightSidebarTab: (tab, options) => {
+        if (!(tab in ELSEWHERE) || onBotPage()) return setRightSidebarTab(tab, options)
+        if (ELSEWHERE[tab]) ask(ELSEWHERE[tab])
+      },
+      openModal: (name, ...rest) => (name === 'quick-open' ? ask('quickOpen', { query: (rest[0] && rest[0].initialQuery) || '' }) : openModal(name, ...rest))
+    })
+    // The panel would otherwise start on the file list, or come back to it.
+    const settle = () => store.getState().rightSidebarTab in ELSEWHERE && !onBotPage() && store.setState({ rightSidebarTab: 'vault' })
+    settle()
+    store.subscribe(settle)
+    tell('trimmed')
+    try {
+      // Once only, so both can be changed back in Orca's settings: no phone entry, and a click on a link just opens it.
+      if (updateSettings && !localStorage.getItem('orca-sidebar.trimmed')) {
+        localStorage.setItem('orca-sidebar.trimmed', '1')
+        Promise.resolve(updateSettings({ showMobileButton: false, terminalLinkClickBehavior: 'open' })).catch(() => {})
+      }
+    } catch {}
+  }
+
+  /** Orca keeps its state in one store, exported by a module that has loaded once the interface is up. */
+  const findStore = async () => {
+    const links = [...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => l.href)
+    for (const href of links.sort((a, b) => b.includes('/client-') - a.includes('/client-'))) {
+      const found = Object.values(await import(href).catch(() => ({}))).find((v) => {
+        try {
+          return typeof v === 'function' && typeof v.getState === 'function' && typeof v.getState().openFileForLink === 'function'
+        } catch {
+          return false
+        }
+      })
+      if (found) return found
+    }
+    return null
+  }
+
   // Orca sometimes starts on its empty first page all the same; then its own project list is used.
   const until = async (find, ms) => {
     for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
@@ -121,6 +228,7 @@
       watch.disconnect()
       tell('shown')
       openProject()
+      if (trim) until(() => document.querySelector('.app-layout'), 60000).then(findStore).then((store) => (store ? handOver(store) : tell('note', { text: 'the interface has no known store; files open inside Orca' }))).catch((error) => tell('note', { text: `trim: ${error.message}` }))
     }
   })
   watch.observe(document, { childList: true, subtree: true })

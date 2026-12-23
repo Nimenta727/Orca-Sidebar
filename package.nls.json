@@ -23,5 +23,7 @@
   "cmd.undoFile": "Undo All Changes in This File",
   "cfg.followView": "How a change is opened as an agent makes it.",
   "cfg.followView.diff": "The usual red and green diff, as for Git.",
-  "cfg.followView.file": "The file itself, with the changes marked in the code."
+  "cfg.followView.file": "The file itself, with the changes marked in the code.",
+  "cmd.toggleSimple": "Switch Between Simple and Full View",
+  "cfg.simpleView": "Simple view: keep what is about agents and leave files, search and Git to VS Code. Files clicked in Orca open in VS Code."
 }

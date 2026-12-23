@@ -27,7 +27,6 @@ exports.run = async () => {
     await new Promise((r) => setTimeout(r, 200))
   }
 
-  // An agent's edit, made here by hand while the folder counts as worked in, is marked in the file itself.
   const wait = async (check, what) => {
     for (const stop = Date.now() + 30000; ; await new Promise((r) => setTimeout(r, 200))) {
       const value = await check()
@@ -35,6 +34,15 @@ exports.run = async () => {
       assert.ok(Date.now() < stop, what)
     }
   }
+  // The simple view has reached Orca's own state, and a file it hands over opens at its line.
+  await wait(() => [...app.frames].some((f) => f.trimmed), 'the simple view is in place')
+  const source = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'main.c')
+  assert.equal(await app.inEditor({ action: 'file', path: source, line: 4, column: 5 }), true)
+  const opened = await wait(() => vscode.window.activeTextEditor, 'the file is open')
+  assert.deepEqual([path.basename(opened.document.uri.fsPath), opened.selection.active.line, opened.selection.active.character], ['main.c', 3, 4])
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors')
+
+  // An agent's edit, made here by hand while the folder counts as worked in, is marked in the file itself.
   const file = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'main.c')
   const space = await wait(() => app.live && [...app.live.spaces.values()].find((s) => s.ready), 'the folder is tracked')
   await space.busy

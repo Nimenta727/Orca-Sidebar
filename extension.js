@@ -81,6 +81,7 @@ class App {
       vscode.workspace.registerFileSystemProvider(SCHEME, this.before, { isReadonly: true, isCaseSensitive: true }),
       vscode.workspace.onDidSaveTextDocument((d) => this.saved.set(d.uri.fsPath, Date.now())),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.live && this.addFolders()),
+      vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('orcaSidebar.simpleView') && this.reload()),
       vscode.window.onDidChangeActiveColorTheme(() => this.theme()),
       { dispose: () => this.dispose() }
     )
@@ -91,7 +92,12 @@ class App {
       panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'icon.png')
       this.attach(panel, 'editor')
     })
-    command('reload', () => Promise.all([...this.frames].map((f) => this.load(f))))
+    command('reload', () => this.reload())
+    command('toggleSimple', async () => {
+      const on = !this.trimmed()
+      await vscode.workspace.getConfiguration('orcaSidebar').update('simpleView', on, vscode.ConfigurationTarget.Global)
+      vscode.window.setStatusBarMessage(on ? this.s.simpleOn : this.s.simpleOff, 4000)
+    })
     command('stop', async () => {
       if ((await vscode.window.showWarningMessage(this.s.q_stop, { modal: true }, this.s.stop)) !== this.s.stop) return
       this.stopped = true
@@ -219,6 +225,38 @@ class App {
     return vscode.workspace.getConfiguration('orcaSidebar').get('followChanges')
   }
 
+  trimmed() {
+    return vscode.workspace.getConfiguration('orcaSidebar').get('simpleView')
+  }
+
+  /** With Orca open as an editor, files go beside it instead of over it. */
+  beside() {
+    const group = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputWebview && /orcaSidebar\.editor$/.test(t.input.viewType)))
+    return group ? { viewColumn: group.viewColumn === 1 ? 2 : 1 } : {}
+  }
+
+  /** What Orca's interface hands over to VS Code. Says whether a file could be shown. */
+  async inEditor({ action, path: file, line, column, diff, query, include }) {
+    const run = vscode.commands.executeCommand
+    const text = (v) => (typeof v === 'string' ? v : '')
+    if (action === 'explorer') return run('workbench.view.explorer')
+    if (action === 'scm') return run('workbench.view.scm')
+    if (action === 'changes') return this.viewAll()
+    if (action === 'quickOpen') return run('workbench.action.quickOpen', text(query))
+    if (action === 'search') return run('workbench.action.findInFiles', { query: text(query), filesToInclude: text(include), triggerSearch: Boolean(text(query)) })
+    if ((action !== 'file' && action !== 'reveal') || !path.isAbsolute(text(file))) return false
+    const uri = vscode.Uri.file(file)
+    const found = this.live && this.live.find(file)
+    const change = diff && found && found.space.files.find((f) => f.path === found.path)
+    if (change) return this.diff(found.space, change, this.beside()).then(() => true)
+    const stat = await fs.promises.stat(file).catch(() => null)
+    if (!stat) return false
+    if (action === 'reveal' || stat.isDirectory()) return run('revealInExplorer', uri).then(() => true)
+    const at = Number.isInteger(line) && line > 0 ? new vscode.Position(line - 1, Number.isInteger(column) && column > 0 ? column - 1 : 0) : null
+    await run('vscode.open', uri, { preview: true, ...this.beside(), ...(at ? { selection: new vscode.Range(at, at) } : {}) })
+    return true
+  }
+
   marking() {
     return vscode.workspace.getConfiguration('orcaSidebar').get('markChanges')
   }
@@ -252,13 +290,24 @@ class App {
       else if (m.type === 'shown') {
         frame.state = 'shown'
         this.shown = true
-      } else if (m.type === 'link') this.sendLink(frame)
+      } else if (m.type === 'trimmed') frame.trimmed = true
+      else if (m.type === 'link') this.sendLink(frame)
       else if (m.type === 'open') {
         // Given as text: parsing it here would re-encode sign-in addresses.
         if (/^(https?:\/\/|mailto:)/i.test(m.url)) vscode.env.openExternal(m.url)
+      } else if (m.type === 'editor') {
+        this.guard(async () => {
+          const ok = await this.inEditor(m)
+          if (m.id) frame.webview.postMessage({ id: m.id, ok })
+        })
       } else if (m.type === 'note') this.output.appendLine(`panel: ${m.text}`)
     })
     this.load(frame)
+  }
+
+  /** Shows the interface afresh; agents and terminals run on in the background. */
+  reload() {
+    return Promise.all([...this.frames].map((f) => this.load(f)))
   }
 
   dark() {
@@ -300,8 +349,8 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
         `const f=document.getElementById('orca'),origin=${JSON.stringify(origin)};
 addEventListener('securitypolicyviolation',e=>vscode.postMessage({type:'note',text:'blocked '+e.violatedDirective+' '+e.blockedURI.split('#')[0]}));
 addEventListener('message',e=>{const d=e.data||{};
-if(e.source===f.contentWindow){if(d.orcaPort==='shown')vscode.postMessage({type:'shown'});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)})}
-else if(d.link)f.src=d.link;else if('dark' in d)f.contentWindow.postMessage({orcaPort:'theme',dark:d.dark},origin)});
+if(e.source===f.contentWindow){if(d.orcaPort==='shown'||d.orcaPort==='trimmed')vscode.postMessage({type:d.orcaPort});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)});else if(d.orcaPort==='editor')vscode.postMessage({...d,type:'editor'});else if(d.orcaPort==='note')vscode.postMessage({type:'note',text:String(d.text)})}
+else if(d.link)f.src=d.link;else if('ok' in d)f.contentWindow.postMessage({orcaPort:'opened',id:d.id,ok:d.ok},origin);else if('dark' in d)f.contentWindow.postMessage({orcaPort:'theme',dark:d.dark},origin)});
 vscode.postMessage({type:'link'})`,
         `frame-src ${origin}`)
     } catch (error) {
@@ -322,6 +371,7 @@ vscode.postMessage({type:'link'})`,
       const link = new URL((await this.server.link()).url)
       link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
       link.searchParams.set('place', frame.place)
+      if (this.trimmed()) link.searchParams.set('trim', '1')
       if (project) {
         link.searchParams.set('repo', project.repoId)
         link.searchParams.set('worktree', project.worktreeId)
@@ -549,9 +599,7 @@ vscode.postMessage({type:'link'})`,
   async follow(space, { previous, current, agents }) {
     const file = agents.map((f) => space.files.find((x) => x.path === f.path)).reverse().find((f) => f && f.added !== null)
     if (!file) return
-    const editorGroup = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputWebview && /orcaSidebar\.editor$/.test(t.input.viewType)))
-    // With Orca open as an editor, the file goes beside it instead of over it.
-    const place = { preserveFocus: true, preview: true, ...(editorGroup ? { viewColumn: editorGroup.viewColumn === 1 ? 2 : 1 } : {}) }
+    const place = { preserveFocus: true, preview: true, ...this.beside() }
     const { real } = this.uris(space, file)
     let editor
     if (vscode.workspace.getConfiguration('orcaSidebar').get('followView') === 'file' && file.status !== 'D') {
