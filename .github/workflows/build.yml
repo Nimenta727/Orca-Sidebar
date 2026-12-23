@@ -6,6 +6,7 @@ jobs:
   package:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         platform: [win32-x64, darwin-arm64, linux-x64]
     steps:
