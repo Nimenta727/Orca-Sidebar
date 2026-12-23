@@ -22,13 +22,19 @@ async function start(t) {
   g('commit', '-qm', 'x')
   let agents = []
   const server = { call: async () => ({ worktrees: [{ path: dir, displayName: 'x', agents }] }) }
+  const opened = []
   const open = async () => {
     const live = new Live(server, path.join(top, 'store'))
     live.on('log', (text) => assert.fail(text))
+    opened.push(live)
     await live.setFolders([dir])
     return { live, space: [...live.spaces.values()][0] }
   }
-  t.after(() => fs.rmSync(top, { recursive: true, force: true, maxRetries: 5 }))
+  t.after(async () => {
+    // A last look at the folder may still be running.
+    for (const live of opened) for (const space of live.spaces.values()) await space.busy
+    fs.rmSync(top, { recursive: true, force: true, maxRetries: 5 })
+  })
   const agent = (more) => (agents = more ? [{ paneKey: 'p', state: 'working', agentType: 'claude', updatedAt: Date.now(), ...more }] : [])
   return { dir, file, open, agent, ...(await open()) }
 }

@@ -39,7 +39,8 @@ function startModels() {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ input_tokens: 5, data: [], models: [] }))
       }
-      respond()
+      // A real agent thinks on for a while after an edit.
+      setTimeout(respond, raw.includes('call_output') ? 2500 : 0)
     })
   })
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
