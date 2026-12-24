@@ -40,6 +40,13 @@
       localStorage.setItem(key, JSON.stringify({ ...ui, sidebarOpen: false, rightSidebarOpen: false }))
       localStorage.setItem('orca-sidebar.layout', '1')
     }
+    // Agents open as chats instead of terminals. Set once, so a later choice in Orca's settings stays.
+    if (!localStorage.getItem('orca-sidebar.chat')) {
+      const key = 'orca.web.settings.v1'
+      const settings = JSON.parse(localStorage.getItem(key) || '{}')
+      localStorage.setItem(key, JSON.stringify({ ...settings, agentDefaultSurface: 'chat' }))
+      localStorage.setItem('orca-sidebar.chat', '1')
+    }
     // Opens on the project that VS Code has open. The server is told too; the page reads this copy first.
     if (query.get('worktree')) {
       const key = 'orca.web.ui.v1'

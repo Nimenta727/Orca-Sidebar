@@ -75,7 +75,11 @@ class App {
       panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'icon.png')
       this.attach(panel, 'editor')
     })
-    command('reload', () => Promise.all([...this.frames].map((f) => this.load(f))))
+    command('reload', async () => {
+      // A project removed inside Orca comes back here; without one, Orca can start no chat.
+      if (this.live && this.server.state()) await this.addFolders()
+      await Promise.all([...this.frames].map((f) => this.load(f)))
+    })
     command('stop', async () => {
       if ((await vscode.window.showWarningMessage(this.s.q_stop, { modal: true }, this.s.stop)) !== this.s.stop) return
       this.stopped = true
@@ -121,14 +125,14 @@ class App {
     return [inside('anthropic.claude-code', 'resources', 'native-binary'), inside('openai.chatgpt', 'bin', `${system}-${arch}`)].filter((dir) => dir && fs.existsSync(dir))
   }
 
-  /** Orca downloads Kimi for itself, where no terminal would find it. */
+  /** Agent programs no terminal would find: Antigravity installs outside PATH, and Orca downloads Kimi for itself. */
   ownTools() {
+    const dirs = [path.join(os.homedir(), '.gemini', 'bin')]
     const kimi = path.join(this.home, 'data', 'agent-runtimes', 'kimi')
     try {
-      return fs.readdirSync(kimi).map((version) => path.join(kimi, version))
-    } catch {
-      return []
-    }
+      dirs.push(...fs.readdirSync(kimi).map((version) => path.join(kimi, version)))
+    } catch {}
+    return dirs.filter((dir) => fs.existsSync(dir))
   }
 
   /** Signs in with the agent's own program. Orca's in-panel Claude sign-in does not work on a Windows server. */
