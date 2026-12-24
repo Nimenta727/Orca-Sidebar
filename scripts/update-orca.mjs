@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { Remote, Zip, serverFiles, readManifest, readWeb, digestOf, sha256 } = require('../lib/install.js')
-const { fitInterface, entryOf } = require('../lib/interface.js')
+const { fitInterface, entryOf, WEB_LIST } = require('../lib/interface.js')
 
 const [orca, node] = process.argv.slice(2)
 if (!orca || !node) throw new Error('usage: update-orca.mjs <Orca version> <Node.js version that Orca uses>')
@@ -14,7 +14,7 @@ const zip = await new Zip(new Remote(url, { onBytes: (n) => (read += n) })).open
 const { data, manifest } = await readManifest(zip)
 const web = await readWeb(zip)
 const html = web['web-index.html'].toString()
-fitInterface(html, web[entryOf(html)].toString())
+fitInterface(html, web[entryOf(html)].toString(), web[WEB_LIST].toString())
 const server = serverFiles(manifest, 'win32-x64')
 const runs = zip.plan(Object.values(server).map((f) => f.from))
 const archive = new Remote(`https://registry.npmjs.org/node-win-x64/-/node-win-x64-${node}.tgz`)
