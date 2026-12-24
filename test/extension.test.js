@@ -69,14 +69,21 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   stop = activate(vs, root)
   const { webview, sent, send } = vs.openPanel()
   await wait(() => /<iframe/.test(webview.html) || (/id="start"/.test(webview.html) && assert.fail(webview.html.replace(/[\s\S]*<body>/, ''))), 'panel', 120000)
-  const nextLink = async () => {
+  const nextLink = async (ask = { type: 'link' }) => {
     const before = sent.length
-    send({ type: 'link' })
+    send(ask)
     return (await wait(() => sent.slice(before).find((m) => m.link), 'link')).link
   }
   const link = await nextLink()
   const address = link.split('#')[0]
-  assert.notEqual(await nextLink(), link, 'a moved panel signs in with a new link')
+  assert.equal(await nextLink(), link, 'a moved panel uses the sign-in that is there')
+  assert.ok(!link.includes('#'))
+  assert.match(await nextLink({ type: 'again', pair: false }), /&turn=1$/)
+  const signIn = await nextLink({ type: 'again', pair: true })
+  assert.match(signIn, /#pairing=./)
+  assert.ok(!signIn.includes('turn='), 'more than the part after # differs, so the page loads again')
+  send({ type: 'connected' })
+  assert.ok(!fs.existsSync(path.join(home, 'link.lock')), 'the next window may sign in')
   send({ type: 'open', url: 'https://claude.ai/x?a=b%3Dc' })
   send({ type: 'open', url: 'file:///etc/passwd' })
   assert.deepEqual(vs.calls.filter((c) => c[0] === 'external'), [['external', 'https://claude.ai/x?a=b%3Dc']])

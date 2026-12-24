@@ -294,7 +294,10 @@ class App {
     const frame = { webview: holder.webview, place }
     this.frames.add(frame)
     holder.webview.options = { enableScripts: true, localResourceRoots: [] }
-    holder.onDidDispose(() => this.frames.delete(frame))
+    holder.onDidDispose(() => {
+      this.frames.delete(frame)
+      if (frame.release) frame.release()
+    })
     holder.webview.onDidReceiveMessage((m) => {
       if (m.type === 'start') {
         this.stopped = false
@@ -309,8 +312,8 @@ class App {
       else if (m.type === 'link') this.sendLink(frame)
       else if (m.type === 'connected') {
         frame.connected = true
-        if (frame.signedIn) frame.signedIn()
-      } else if (m.type === 'again') setTimeout(() => this.frames.has(frame) && this.sendLink(frame, m.tries), Math.random() * 2000)
+        if (frame.release) frame.release()
+      } else if (m.type === 'again') this.signInFrame(frame, m)
       else if (m.type === 'open') {
         // Given as text: parsing it here would re-encode sign-in addresses.
         if (/^(https?:\/\/|mailto:)/i.test(m.url)) vscode.env.openExternal(m.url)
@@ -391,13 +394,12 @@ addEventListener('message',e=>{if(e.data&&e.data.progress)document.getElementByI
       if (!this.frames.has(frame)) return
       frame.state = 'loading'
       const origin = endpoint.replace(/^ws/, 'http')
-      // VS Code runs this page again whenever the panel moves, and Orca takes each link once,
-      // so the page asks for a new link every time it runs.
+      // VS Code runs this page again whenever the panel moves, so the page asks for its link every time it runs.
       this.page(frame, '<iframe id="orca" allow="clipboard-read; clipboard-write; microphone; autoplay"></iframe>',
         `const f=document.getElementById('orca'),origin=${JSON.stringify(origin)};
 addEventListener('securitypolicyviolation',e=>vscode.postMessage({type:'note',text:'blocked '+e.violatedDirective+' '+e.blockedURI.split('#')[0]}));
 addEventListener('message',e=>{const d=e.data||{};
-if(e.source===f.contentWindow){if(d.orcaPort==='shown'||d.orcaPort==='trimmed')vscode.postMessage({type:d.orcaPort});else if(d.orcaPort==='connected')vscode.postMessage({type:'connected'});else if(d.orcaPort==='again')vscode.postMessage({type:'again',tries:Number(d.tries)||1});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)});else if(d.orcaPort==='editor')vscode.postMessage({...d,type:'editor'});else if(d.orcaPort==='note')vscode.postMessage({type:'note',text:String(d.text)})}
+if(e.source===f.contentWindow){if(d.orcaPort==='shown'||d.orcaPort==='trimmed')vscode.postMessage({type:d.orcaPort});else if(d.orcaPort==='connected')vscode.postMessage({type:'connected'});else if(d.orcaPort==='again')vscode.postMessage({type:'again',pair:Boolean(d.pair),tries:Number(d.tries)||0});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)});else if(d.orcaPort==='editor')vscode.postMessage({...d,type:'editor'});else if(d.orcaPort==='note')vscode.postMessage({type:'note',text:String(d.text)})}
 else if(d.link)f.src=d.link;else if('ok' in d)f.contentWindow.postMessage({orcaPort:'opened',id:d.id,ok:d.ok},origin);else if('dark' in d)f.contentWindow.postMessage({orcaPort:'theme',dark:d.dark},origin)});
 vscode.postMessage({type:'link'})`,
         `frame-src ${origin}`)
@@ -411,15 +413,27 @@ vscode.postMessage({type:'link'})`,
     if (this.frames.has(frame)) this.message(frame, this.s.failed, error.message, true)
   }
 
-  async sendLink(frame, tries = 0) {
+  /** A view without a sign-in waits for its turn, looks again, and only then gets a link that signs in. */
+  async signInFrame(frame, { pair, tries }) {
+    if (!frame.release) {
+      const release = await this.server.turn()
+      frame.release = () => {
+        frame.release = null
+        release()
+      }
+      if (!this.frames.has(frame)) return frame.release()
+    }
+    await this.sendLink(frame, { pair, tries, turn: true })
+  }
+
+  async sendLink(frame, { pair, tries, turn } = {}) {
     try {
       // The interface opens on whichever project the server names as last used.
       const projects = await this.projects()
       const [project] = projects
       if (project) await this.server.call('ui.set', { lastActiveRepoId: project.repoId, lastActiveWorktreeId: project.worktreeId })
-      if (frame.signedIn) frame.signedIn()
-      frame.signedIn = await this.server.turn()
-      const link = new URL((await this.server.link()).url)
+      if (!turn && frame.release) frame.release()
+      const link = new URL(pair ? (await this.server.link()).url : this.server.page())
       link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
       link.searchParams.set('place', frame.place)
       if (this.trimmed()) {
@@ -430,6 +444,8 @@ vscode.postMessage({type:'link'})`,
         link.searchParams.set('repo', project.repoId)
         link.searchParams.set('worktree', project.worktreeId)
       }
+      // Not in a link that signs in: a link that differs only after its # would not load the page again.
+      if (turn && !pair) link.searchParams.set('turn', '1')
       if (tries) link.searchParams.set('tries', tries)
       frame.webview.postMessage({ link: link.href })
     } catch (error) {

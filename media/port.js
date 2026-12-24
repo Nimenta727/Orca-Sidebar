@@ -6,6 +6,23 @@
   // Orca's names for the folders open in VS Code.
   const scope = trim ? (query.get('repos') || '').split(',').filter(Boolean) : []
   if (!query.has('vscode')) return
+
+  // Every window shares one sign-in, which Orca keeps in this browser storage. Signing in again would replace it
+  // under the other windows, so a link that does so is asked for only when there is none, and by one window at a time.
+  const SIGN_IN = 'orca.web.runtimeEnvironment.v1'
+  const signIn = () => {
+    try {
+      return localStorage.getItem(SIGN_IN) || ''
+    } catch {
+      return ''
+    }
+  }
+  if (!location.hash && !signIn().includes(location.host)) {
+    document.documentElement.style.visibility = 'hidden'
+    window.parent.postMessage({ orcaPort: 'again', pair: query.has('turn') }, '*')
+    return
+  }
+  const pairing = Boolean(location.hash)
   let dark = query.get('vscode') !== 'light'
 
   // Orca follows the system theme by default; in a panel "the system" is VS Code.
@@ -222,14 +239,32 @@
     }
     return null
   }
-  // Each link signs one page in, and a window that asks for its own at the same moment makes this one's void.
-  // Orca then stays empty without a word, so a new link is asked for.
+  // With a sign-in that Orca no longer accepts it stays empty without a word, so a new one is asked for.
   let known = null
   const connected = async () => {
     const tries = Number(query.get('tries')) || 0
     if (!query.get('worktree')) return
-    if (await until(() => known.getState().repos.length, 5000 + 5000 * tries)) tell('connected')
-    else if (tries < 4) tell('again', { tries: tries + 1 })
+    if (await until(() => known.getState().repos.length, pairing ? 10000 : 20000)) {
+      // A new sign-in is first a one-time code, then a key of its own; only that is good for other windows.
+      if (pairing) await until(() => signIn().includes('"migrated:'), 4000)
+      tell('connected')
+      return startTab()
+    }
+    if (tries < 3) tell('again', { pair: true, tries: tries + 1 })
+  }
+
+  // Orca opens a first tab in the first project only; a folder that is new to it would show nothing at all.
+  const startTab = async () => {
+    const id = query.get('worktree')
+    let since = 0
+    const bare = await until(() => {
+      const { activeWorktreeId, unifiedTabsByWorktree } = known.getState()
+      if (activeWorktreeId !== id) return void (since = 0)
+      if ((unifiedTabsByWorktree[id] || []).length) return 'has tabs'
+      since = since || Date.now()
+      return Date.now() - since >= 1500 && 'bare'
+    }, 60000)
+    if (bare === 'bare') known.getState().openNewTerminalTabInActiveWorkspace()
   }
 
   // The first page, or a project of another window, is no place to start.
