@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { fitInterface } from './interface.mjs'
 
 const { values: args } = parseArgs({ options: { resources: { type: 'string' }, node: { type: 'string' }, target: { type: 'string' }, out: { type: 'string', default: 'runtime' }, version: { type: 'string' } } })
 const resources = resolve(args.resources)
@@ -58,15 +59,8 @@ const files = JSON.parse(readFileSync(join(renderer, listFile), 'utf8'))
 for (const file of [...files, listFile]) copy(join(renderer, file), join(out, 'web', file))
 if (!existsSync(join(out, 'web', 'web-index.html'))) throw new Error('The release has no browser interface')
 
-// The one change to Orca's interface: a script ahead of it that fits it to a VS Code panel.
-const portFile = 'assets/orca-sidebar-port.js'
-copyFileSync(new URL('../media/port.js', import.meta.url), join(out, 'web', portFile))
-const page = join(out, 'web', 'web-index.html')
-const html = readFileSync(page, 'utf8')
-const patched = html.replace('<head>', `<head>\n    <script src="./${portFile}"></script>`)
-if (patched === html) throw new Error('Could not add the port script to the interface')
-writeFileSync(page, patched)
-writeFileSync(join(out, 'web', listFile), JSON.stringify([...files, portFile]))
+const added = fitInterface(join(out, 'web'))
+writeFileSync(join(out, 'web', listFile), JSON.stringify([...files, ...added]))
 
 writeFileSync(join(out, 'runtime.json'), `${JSON.stringify({ orca: args.version || '', orcad: version, target: args.target, node: nodePath }, null, 2)}\n`)
 console.log(`${args.target}: ${Object.keys(manifest.commonSha256).length + Object.keys(target.files).length} server files verified, ${files.length} interface files`)

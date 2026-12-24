@@ -20,7 +20,9 @@ function install(dir, name) {
 test('the sign-in terminal finds Antigravity and Kimi', async (t) => {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orca-signin-')))
   const before = {}
-  for (const [key, value] of Object.entries({ HOME: top, USERPROFILE: top, LOCALAPPDATA: path.join(top, 'local'), ORCA_SIDEBAR_HOME: path.join(top, 'orca') })) {
+  // Only the system's own programs, so an Antigravity or Kimi installed here is never really started.
+  const system = windows ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin'
+  for (const [key, value] of Object.entries({ HOME: top, USERPROFILE: top, LOCALAPPDATA: path.join(top, 'local'), ORCA_SIDEBAR_HOME: path.join(top, 'orca'), PATH: system })) {
     before[key] = process.env[key]
     process.env[key] = value
   }

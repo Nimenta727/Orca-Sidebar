@@ -32,6 +32,10 @@ function leftOver() {
 }
 
 test('Orca opens in the panel, its edits show live, undo works, and it ends with the window', { skip: !fs.existsSync(runtime), timeout: 240000 }, async (t) => {
+  // Another extension may have its own Codex running already.
+  const idOf = (line) => line.split(' ')[0]
+  const earlier = new Set(leftOver().map(idOf))
+  const ours = () => leftOver().filter((line) => !earlier.has(idOf(line)))
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), '.orca-sidebar-test-')))
   const dir = path.join(top, '我的 项目')
   fs.mkdirSync(dir)
@@ -78,7 +82,7 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   assert.deepEqual(vs.calls.filter((c) => c[0] === 'external'), [['external', 'https://claude.ai/x?a=b%3Dc']])
   assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side&trim=1&repo=[^&]+&worktree=.+$/)
   const page = await (await fetch(address)).text()
-  assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js">/)
+  assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js\?v=[0-9a-f]{12}">/)
   assert.equal((await fetch(new URL('./assets/orca-sidebar-port.js', address))).status, 200)
   const rows = (await server.call('worktree.ps', { limit: 10 })).worktrees
   assert.equal(rows.length, 1, 'the open folder is a project in Orca')
@@ -125,5 +129,5 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   stop = () => {}
   await wait(() => gone(pid) && gone(terminals), 'Orca ends after the window', 40000)
   await new Promise((r) => setTimeout(r, 1500))
-  assert.deepEqual(leftOver(), [], 'nothing keeps running')
+  assert.deepEqual(ours(), [], 'nothing keeps running')
 })
