@@ -11,6 +11,8 @@ Run [Orca](https://github.com/stablyai/orca), the workspace for running several 
 - **Files stay in VS Code**: a file clicked in Orca opens in the editor, at the right line.
 - **No desktop app needed**: Orca runs in the background and ends when the last VS Code window closes.
 
+**Install:** search for `Orca Sidebar` by Nimenta727 in the Extensions view, or get it from the [Marketplace](https://marketplace.visualstudio.com/items?itemName=nimenta727.orca-sidebar).
+
 **Before you start:** you need [Git](https://git-scm.com/) and at least one agent, such as Claude Code or Codex, with your own account. The extension does not contain Orca. When you first open the panel, it asks to download Orca and Node.js (about 100 MB, once) from Orca's official GitHub releases and npm.
 
 **Agents can run commands and change files**, and Orca's defaults may let them do so without asking each time. You can change this in Orca under Settings → Agents.
@@ -54,8 +56,9 @@ Run [Orca](https://github.com/stablyai/orca), the workspace for running several 
 
 ## 安装
 
-1. 在 [Releases](https://github.com/Nimenta727/Orca-Sidebar/releases) 下载 `.vsix` 文件。从 0.7.0 起，所有系统使用同一个文件。
-2. 打开 VS Code 的扩展面板，点右上角 `…` → **从 VSIX 安装…**，选择下载的文件。
+在 VS Code 的扩展面板搜索 `Orca Sidebar`，选择发布者为 **Nimenta727** 的插件，点 **安装**。也可以从[插件市场页面](https://marketplace.visualstudio.com/items?itemName=nimenta727.orca-sidebar)安装。
+
+不能访问插件市场时，在 [Releases](https://github.com/Nimenta727/Orca-Sidebar/releases) 下载 `.vsix` 文件，再在扩展面板右上角点 `…` → **从 VSIX 安装…**。从 0.7.0 起，所有系统使用同一个文件。
 
 ## 第一次使用
 
