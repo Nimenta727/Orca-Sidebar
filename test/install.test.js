@@ -72,6 +72,14 @@ test('what was downloaded before is not downloaded again', async (t) => {
   const second = serve(data)
   assert.ok((await new Remote('https://example.com/y', { get: second, keep }).read(0, data.length - 1)).equals(data))
   assert.equal(second.asked, 0)
+
+  // After a restart, even the list of files comes from what is kept.
+  const zip = zipOf({ a: 'one', b: 'two' })
+  const open = async (get) => (await (await new Zip(new Remote('https://example.com/z.zip', { get, keep })).open()).read(['b'])).b.toString()
+  assert.equal(await open(serve(zip)), 'two')
+  const later = serve(zip)
+  assert.equal(await open(later), 'two')
+  assert.equal(later.asked, 0)
 })
 
 test('a release with other contents is refused, and leaves nothing behind', async (t) => {

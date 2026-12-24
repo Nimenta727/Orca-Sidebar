@@ -18,8 +18,7 @@ fitInterface(html, web[entryOf(html)].toString())
 const server = serverFiles(manifest, 'win32-x64')
 const runs = zip.plan(Object.values(server).map((f) => f.from))
 const archive = new Remote(`https://registry.npmjs.org/node-win-x64/-/node-win-x64-${node}.tgz`)
-await archive.piece(0, 0)
 // For the progress display only, so one platform stands for all.
-const bytes = read + runs.reduce((sum, run) => sum + run.end - run.start + 1, 0) + archive.size
+const bytes = read + runs.reduce((sum, run) => sum + run.end - run.start + 1, 0) + (await archive.length())
 writeFileSync(new URL('../orca.json', import.meta.url), `${JSON.stringify({ orca, node, url, manifestSha256: sha256(data), webSha256: digestOf(web), bytes }, null, 2)}\n`)
 console.log(`Orca ${orca}: ${Object.keys(web).length} interface files, ${Object.keys(server).length} server files, about ${Math.round(bytes / 1e6)} MB`)
