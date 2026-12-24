@@ -3,3 +3,4 @@ runtime/
 *.vsix
 .vscode-test/
 package-lock.json
+screen.png

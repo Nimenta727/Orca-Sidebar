@@ -1,5 +1,5 @@
 'use strict'
-// The real extension and the real bundled Orca, with Codex on a local fake model where installed.
+// The real extension and the real Orca, from scripts/get-runtime.mjs, with Codex on a local fake model where installed.
 const test = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
@@ -11,7 +11,7 @@ const { startModels } = require('./fake-models')
 const { Server } = require('../lib/server')
 
 const root = path.join(__dirname, '..')
-const runtime = path.join(root, 'runtime')
+const runtime = path.join(root, 'runtime', 'current')
 const hasCodex = spawnSync('codex', ['--version'], { shell: process.platform === 'win32' }).status === 0
 const wait = async (check, what, ms = 60000) => {
   const end = Date.now() + ms
@@ -49,7 +49,7 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   fs.mkdirSync(codexHome)
   fs.writeFileSync(path.join(codexHome, 'config.toml'), `model="gpt-5"\nmodel_provider="fake"\n[model_providers.fake]\nname="fake"\nbase_url="${models.url}/v1"\nwire_api="responses"\nexperimental_bearer_token="x"\n`)
   const home = path.join(top, 'orca')
-  Object.assign(process.env, { HOME: top, USERPROFILE: top, CODEX_HOME: codexHome, ORCA_SIDEBAR_HOME: home })
+  Object.assign(process.env, { HOME: top, USERPROFILE: top, CODEX_HOME: codexHome, ORCA_SIDEBAR_HOME: home, ORCA_SIDEBAR_RUNTIME: runtime })
   const server = new Server({ runtime, home })
   let stop = () => {}
   t.after(async () => {

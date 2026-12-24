@@ -1,6 +1,6 @@
 'use strict'
 // Runs Orca's server for every VS Code window of this user, and stops it when the last one closes.
-// Started detached with the bundled Node:  node host.js <runtime folder> <data folder>
+// Started detached with the downloaded Node:  node host.js <runtime folder> <data folder>
 const fs = require('fs')
 const net = require('net')
 const path = require('path')
@@ -14,7 +14,8 @@ const data = path.join(home, 'data')
 const info = JSON.parse(fs.readFileSync(path.join(runtime, 'runtime.json'), 'utf8'))
 const log = fs.createWriteStream(path.join(home, 'server.log'), { flags: 'w', mode: 0o600 })
 log.on('error', () => {})
-const state = { pid: process.pid, orca: info.orca, runtime, ready: false }
+const { version } = require('../package.json')
+const state = { pid: process.pid, orca: info.orca, version, runtime, ready: false }
 let server = null
 let ending = false
 

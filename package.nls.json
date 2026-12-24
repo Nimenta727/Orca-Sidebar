@@ -1,5 +1,5 @@
 {
-  "description": "Orca, the workspace for running coding agents side by side, as a VS Code panel. Shows their code changes live.",
+  "description": "Unofficial: run Orca, the workspace for running coding agents side by side, in a VS Code panel, and see their code changes live. Orca is downloaded from its official releases.",
   "untrusted": "Orca's agents can run commands and edit files, so this extension only works in trusted workspaces.",
   "view.changes": "Orca Live Changes",
   "welcome.changes": "Code changed by Orca's agents shows up here as it happens.\n[Open Orca](command:orcaSidebar.open)",

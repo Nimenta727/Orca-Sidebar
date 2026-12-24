@@ -5,6 +5,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { Server } = require('./lib/server')
+const { Installer } = require('./lib/install')
 const { Live } = require('./lib/live')
 const { Marks, Buttons } = require('./lib/marks')
 const { repoRoot } = require('./lib/git')
@@ -55,7 +56,11 @@ class App {
     }
     // One place per user, not per VS Code flavour, so every window shares one Orca.
     this.home = process.env.ORCA_SIDEBAR_HOME || path.join(os.homedir(), '.orca-sidebar')
-    this.server = new Server({ runtime: path.join(context.extensionPath, 'runtime'), home: this.home, tools: this.bundledTools() })
+    // Orca is no part of this extension: it is downloaded from its makers once the person agrees.
+    const pin = require('./orca.json')
+    const runtime = process.env.ORCA_SIDEBAR_RUNTIME || path.join(this.home, 'runtime', pin.orca)
+    this.installer = new Installer({ dir: runtime, pin })
+    this.server = new Server({ runtime, home: this.home, tools: this.bundledTools() })
     this.frames = new Set()
     this.watchers = new Map()
     this.saved = new Map()
@@ -290,7 +295,8 @@ class App {
       if (m.type === 'start') {
         this.stopped = false
         this.load(frame)
-      } else if (m.type === 'log') vscode.commands.executeCommand('orcaSidebar.showLog')
+      } else if (m.type === 'download') this.download()
+      else if (m.type === 'log') vscode.commands.executeCommand('orcaSidebar.showLog')
       else if (m.type === 'shown') {
         frame.state = 'shown'
         this.shown = true
@@ -333,13 +339,40 @@ button{font:inherit;border:0;border-radius:4px;padding:5px 12px;cursor:pointer;b
 button.second{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}</style></head><body>${body}<script nonce="${nonce}">const vscode=acquireVsCodeApi();${script}</script></body></html>`
   }
 
-  message(frame, title, detail, buttons) {
+  message(frame, title, detail, buttons, start = 'start') {
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-    this.page(frame, `<div class="box"><strong>${esc(title)}</strong><p>${esc(detail)}</p>${buttons ? `<div class="row"><button id="start">${esc(detail ? this.s.retry : this.s.start)}</button><button id="log" class="second">${esc(this.s.log)}</button></div>` : ''}</div>`,
-      `for(const id of ['start','log']){const b=document.getElementById(id);if(b)b.onclick=()=>vscode.postMessage({type:id})}`)
+    this.page(frame, `<div class="box"><strong>${esc(title)}</strong><p id="detail">${esc(detail)}</p>${buttons ? `<div class="row"><button id="start">${esc(start === 'download' ? this.s.download : detail ? this.s.retry : this.s.start)}</button><button id="log" class="second">${esc(this.s.log)}</button></div>` : ''}</div>`,
+      `for(const id of ['start','log']){const b=document.getElementById(id);if(b)b.onclick=()=>vscode.postMessage({type:id==='start'?${JSON.stringify(start)}:id})}
+addEventListener('message',e=>{if(e.data&&e.data.progress)document.getElementById('detail').textContent=e.data.progress})`)
+  }
+
+  /** Gets Orca from its makers, once for all windows and views. */
+  async download() {
+    if (this.installer.running) return
+    let shown = ''
+    const progress = (part) => {
+      const text = format(this.s.downloadingHint, Math.floor(part * 100))
+      if (text !== shown) for (const f of this.frames) f.webview.postMessage({ progress: text })
+      shown = text
+    }
+    for (const f of this.frames) this.message(f, this.s.downloading, format(this.s.downloadingHint, 0), false)
+    try {
+      await this.installer.install(progress)
+    } catch (error) {
+      this.output.appendLine(error.stack || error.message)
+      const known = this.s[`e_${error.code}`]
+      for (const f of this.frames) this.message(f, this.s.downloadFailed, known ? format(known, error.message) : error.message, true, 'download')
+      return
+    }
+    await this.reload()
   }
 
   async load(frame) {
+    if (!this.installer.ready()) {
+      if (this.installer.running) return this.message(frame, this.s.downloading, '', false)
+      if (this.installer.agreed()) return this.download()
+      return this.message(frame, this.s.needsOrca, format(this.s.needsOrcaHint, Math.round(this.installer.pin.bytes / 1e6)), true, 'download')
+    }
     this.message(frame, this.s.starting, this.s.startingHint, false)
     frame.state = 'starting'
     try {
@@ -364,7 +397,7 @@ vscode.postMessage({type:'link'})`,
 
   failed(frame, error) {
     this.output.appendLine(error.stack || error.message)
-    if (this.frames.has(frame)) this.message(frame, this.s.failed, error.code === 'no_runtime' ? this.s.e_no_runtime : error.message, true)
+    if (this.frames.has(frame)) this.message(frame, this.s.failed, error.message, true)
   }
 
   async sendLink(frame) {
@@ -387,8 +420,10 @@ vscode.postMessage({type:'link'})`,
   }
 
   async connect() {
+    this.installer.fit()
     const state = await this.server.ensure()
     if (this.live) return state
+    this.installer.tidy()
     const live = (this.live = new Live(this.server, path.join(this.home, 'changes')))
     this.pid = state.pid
     // A file the person just saved is their change, not an agent's.

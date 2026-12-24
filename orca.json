@@ -1,0 +1,8 @@
+{
+  "orca": "1.4.320",
+  "node": "24.22.3",
+  "url": "https://github.com/stablyai/orca/releases/download/v1.4.320/Orca-1.4.320-arm64-mac.zip",
+  "manifestSha256": "f1bd4a9b9b09a80038a11e77a3493a96de5eb089d4f994b1f17c614fa488d074",
+  "webSha256": "aa3c6865958f9fdc3fd21d735c9d80abff5839d303d69c65d01bbeb6127f0bf8",
+  "bytes": 97020771
+}

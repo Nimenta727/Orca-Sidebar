@@ -1,5 +1,5 @@
 {
-  "description": "把 Orca（并行运行多个编程 Agent 的工作台）完整放进 VS Code 侧栏，并实时查看代码更改。",
+  "description": "非官方插件：在 VS Code 侧栏里使用 Orca（并行运行多个编程 Agent 的工作台），并实时查看代码更改。Orca 从官方发布页下载。",
   "untrusted": "Orca 的 Agent 可以执行命令和修改文件，因此本插件只在受信任的工作区中启用。",
   "view.changes": "Orca 实时更改",
   "welcome.changes": "Orca 的 Agent 修改代码时，更改会实时显示在这里。\n[打开 Orca](command:orcaSidebar.open)",

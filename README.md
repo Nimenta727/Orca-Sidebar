@@ -1,72 +1,173 @@
-# Orca Sidebar
+# Orca Sidebar (unofficial)
 
-把 [Orca](https://github.com/stablyai/orca) 完整放进 VS Code 右侧栏，和 Copilot、Claude Code 并排，并**实时查看 Agent 对代码的更改**。
+[![build](https://github.com/Nimenta727/Orca-Sidebar/actions/workflows/build.yml/badge.svg)](https://github.com/Nimenta727/Orca-Sidebar/actions/workflows/build.yml)
 
-这是一个独立插件：Orca 的后台服务和原版界面都打包在里面，**不需要安装 Orca 桌面端**。装上就能用，卸掉就停，不修改 VS Code，也不影响你已经装好的桌面版 Orca。
+**English** · [中文说明](#中文说明)
 
-非官方移植，与 Orca 官方无关。
+Run [Orca](https://github.com/stablyai/orca), the workspace for running several coding agents side by side, in a VS Code side bar, and see what the agents change in your code as it happens.
+
+- **Agents in the side bar**: chats, terminals, parallel worktrees, tasks and session history, in Orca's own interface.
+- **Live diffs**: each edit opens as the usual red and green diff. Accept or undo one change, one file or everything.
+- **Files stay in VS Code**: a file clicked in Orca opens in the editor, at the right line.
+- **No desktop app needed**: Orca runs in the background and ends when the last VS Code window closes.
+
+**Before you start:** you need [Git](https://git-scm.com/) and at least one agent, such as Claude Code or Codex, with your own account. The extension does not contain Orca. When you first open the panel, it asks to download Orca and Node.js (about 100 MB, once) from Orca's official GitHub releases and npm.
+
+**Agents can run commands and change files**, and Orca's defaults may let them do so without asking each time. You can change this in Orca under Settings → Agents.
+
+> This is an independent community project. It is not made, endorsed or supported by Lovecast Inc. (Orca), Anthropic, OpenAI, Google, Moonshot AI or Microsoft. Product names belong to their owners and are used only to say what this extension works with.
+
+---
+
+# 中文说明
+
+在 VS Code 侧栏里使用 [Orca](https://github.com/stablyai/orca)（并行运行多个编程 Agent 的工作台），并**实时查看 Agent 对代码的每一处更改**。
+
+这是社区开发的非官方插件，与 Orca 官方无关。
+
+**目录**：[功能](#功能) · [系统要求](#系统要求) · [安装](#安装) · [第一次使用](#第一次使用) · [使用方法](#使用方法) · [命令和设置](#命令和设置) · [常见问题](#常见问题) · [数据与隐私](#数据与隐私) · [卸载](#卸载) · [开发](#开发) · [许可证与声明](#许可证与声明)
+
+## 功能
+
+| 功能 | 说明 |
+|---|---|
+| Agent 工作台 | 在侧栏里使用 Orca 的对话、终端、并行工作区、任务、自动化和会话历史 |
+| 实时对比 | Agent 每改一次代码，自动打开红绿对比并滚动到改动处 |
+| 逐处接受或撤销 | 可以只处理一处改动，也可以按文件或全部处理 |
+| 与编辑器配合 | 在 Orca 里点文件，直接在 VS Code 中打开并跳到对应的行 |
+| 不需要桌面端 | Orca 在后台运行，关闭所有 VS Code 窗口后自动结束 |
+
+## 系统要求
+
+- **VS Code 1.90 或更高版本**。1.106 起显示在右侧栏，更早的版本显示在左侧活动栏。
+- **[Git](https://git-scm.com/)**。
+- **至少一个 Agent 和你自己的账号**，例如 Claude Code、Codex、Kimi 或 Antigravity。
+- **能访问 GitHub 和 npm 的网络**，只在下载 Orca 时需要。
+
+| 系统 | 状态 |
+|---|---|
+| Windows x64、macOS（Apple 芯片）、Linux x64 | 每次更新都自动测试 |
+| Windows ARM64、macOS（Intel）、Linux ARM64 | 可以安装，但没有测试过 |
+| Alpine 等使用 musl 的 Linux | 不支持 |
+
+插件只在本机运行，不支持网页版 VS Code，也不支持 Remote SSH、WSL 或容器里的文件夹。
 
 ## 安装
 
-1. 准备好 [Git](https://git-scm.com/) 和至少一个 Agent 的命令行程序，例如 `npm install -g @openai/codex`。已有的登录和配置会直接沿用。
-2. 在 [Releases](https://github.com/Nimenta727/Orca-Sidebar/releases) 下载与你的系统对应的 `.vsix`：Windows 选 `win32-x64`，Apple 芯片的 Mac 选 `darwin-arm64`，Linux 选 `linux-x64`。
-3. VS Code 扩展面板右上角 `…` → **从 VSIX 安装…** → 选择文件。
-4. 打开一个项目文件夹，点右侧栏的 Orca 图标。右侧栏没显示时按 `Ctrl+Alt+B`。
+1. 在 [Releases](https://github.com/Nimenta727/Orca-Sidebar/releases) 下载 `.vsix` 文件。从 0.7.0 起，所有系统使用同一个文件。
+2. 打开 VS Code 的扩展面板，点右上角 `…` → **从 VSIX 安装…**，选择下载的文件。
 
-VS Code 1.106 及以上显示在右侧栏；1.90 到 1.105 显示在左侧活动栏。
+## 第一次使用
 
-## 使用
+1. 打开一个 Git 项目文件夹，并选择信任它。
+2. 点侧栏里的 Orca 图标。右侧栏没显示时，按 `Ctrl+Alt+B`（macOS 为 `Option+Command+B`）。
+3. 点 **下载 Orca**。插件会从 Orca 官方的 GitHub 发布页下载需要的文件，并从 npm 下载 Node.js，共约 100 MB，只需一次。中途断开或关闭 VS Code，下次会接着下载。
+4. 点面板标题栏的人像图标登录 Agent，在终端和浏览器里完成登录，再点 **重新加载**。已经在命令行登录过的 Agent 可以直接用。
+5. 点 `＋` 新建对话，开始使用。
 
-- **Orca 面板**：默认是精简界面，只留下和 AI 有关的功能：对话、终端、并行工作区、任务、自动化、Bots、会话历史、检查项和用量。左上角按钮展开项目和工作树，`＋` 新建 Agent 对话或终端，右上角按钮展开会话历史。需要更大空间时，点面板标题栏的“在编辑区打开 Orca”。
-- **文件交给 VS Code**：在 Orca 的对话或终端里点文件，会直接在 VS Code 里打开并跳到对应的行。文件管理、搜索和 Git 用 VS Code 自己的。需要 Orca 的全部功能时，在面板右上角 `…` 里选“切换精简 / 完整界面”，切换不会中断正在运行的 Agent。
-- **实时对比**：Agent 每改一次代码，编辑区自动打开标准的红绿增删对比（和 Git 用的是同一种视图），并滚动到改动处。编辑区较窄时上下合并显示，较宽时左右并排，可以在对比窗口右上角 `…` 里切换。
-- **接受和撤销**：
-  - 一处：每处改动上方有“接受 | 撤销”。
-  - 一个文件：第一处改动上方有“全部接受 | 全部撤销”，编辑区右上角也有同样的按钮。
-  - 所有文件：用“Orca 实时更改”列表标题栏的按钮。
-  - 接受后这处不再显示为改动；撤销会恢复成 Agent 改动之前的代码。Agent 还在工作时可以接受，撤销要等它完成。
-- **代码内标注**：在普通编辑界面打开被 Agent 改过的文件时，新增的行标绿，删除的代码用红字显示在旁边。用命令“Orca: 开关代码内标注”关闭。
-- **正在改哪个文件**：状态栏显示“Claude 正在改 main.c”，“Orca 实时更改”列表和资源管理器里的对应文件也会标出来。
-- **更改列表**：源代码管理面板里的“Orca 实时更改”列出所有文件，可以逐个或全部接受、撤销。状态栏显示总数。
-- **登录**：点面板标题栏的人像图标，选 Claude、Codex、Kimi 或 Antigravity，在终端和浏览器里完成登录，再点“重新加载”。Windows 上不要用 Orca 设置里 Claude 账户的“＋”，后台模式不支持它。没有单独安装 `claude` 或 `codex` 命令时，会使用它们的 VS Code 扩展自带的程序。
-- **关闭**：关掉所有 VS Code 窗口后，Orca 会随之结束，**正在运行的 Agent 和终端也会停止**。也可以用命令“Orca: 停止 Orca”。
+> **注意权限**：Agent 可以执行命令和修改文件。Orca 的默认设置权限较高，可能不会每一步都询问你。想改成逐步确认，在 Orca 的“设置 → Agents”里调整。
 
-> Orca 默认让 Agent 以较高权限运行，可能不逐步询问就修改文件和执行命令。想改成逐步确认，在 Orca 的“设置 → Agents”里调整。
+## 使用方法
 
-## 登录遇到问题
+### Orca 面板
 
-| 现象 | 原因和办法 |
+默认是**精简界面**，只保留和 Agent 有关的功能，文件管理、搜索和 Git 交给 VS Code。
+
+- 左上角按钮：展开项目和工作树。
+- 右上角按钮：展开会话历史。
+- 标题栏的“在编辑区打开 Orca”：需要更大空间时使用。
+- 标题栏 `…` 里的“切换精简 / 完整界面”：显示 Orca 的全部功能，不会中断正在运行的 Agent。
+
+### 查看和处理更改
+
+Agent 修改代码时，编辑区会自动打开对比视图。
+
+| 范围 | 操作位置 |
 |---|---|
-| Antigravity 登录时终端提示找不到 `agy` | 0.3.2 及更早版本的问题，升级到 0.3.3。仍然找不到时，说明 `agy` 不在它的默认安装目录里，把所在目录加入系统 PATH 后重启 VS Code。 |
-| Kimi 提示 “Authentication required”，重新登录也没用 | 可能是账号的套餐不含 Kimi Code。完整提示里有 “Your current subscription does not have access to Kimi Code” 时就是这个原因，需要开通套餐，或换一个已开通的账号运行 `kimi login`。 |
-| 找不到 Gemini | Orca 的 Gemini 需要单独安装 `gemini` 命令。已经装了 Antigravity 的话，直接用 Antigravity。 |
-| Claude 在 Orca 设置里登录失败 | 改用面板标题栏的人像图标登录。 |
+| 一处改动 | 改动上方的“接受 \| 撤销” |
+| 一个文件 | 第一处改动上方的“全部接受 \| 全部撤销”，或编辑区右上角的按钮 |
+| 所有文件 | 源代码管理面板里“Orca 实时更改”标题栏的按钮 |
 
-## 没有的功能
+- **接受**：保留代码，这处不再显示为改动。
+- **撤销**：恢复成 Agent 改动之前的代码。Agent 工作时不能撤销，要等它完成。
 
-- **内置浏览器**和依赖它的网页操作：它们要求桌面端环境。
-- **自动更新 Orca**：Orca 版本随插件更新。
-- 其他需要桌面窗口的功能，例如系统托盘和独立弹出窗口。
+这些操作不会改动 Git 的暂存区和提交。
 
-## 数据
+在普通编辑界面里，新增的行标绿，被删除的代码用红字显示在旁边。状态栏会显示 Agent 正在改哪个文件。
 
-数据在用户目录的 `.orca-sidebar` 里，与桌面版 Orca 分开。卸载插件不会删除它，需要时可以手动删除。Orca 只监听本机地址，遥测已关闭。
+### 停止 Orca
+
+关闭所有 VS Code 窗口后，Orca 会自动结束，**正在运行的 Agent 和终端也会停止**。也可以运行命令“Orca: 停止 Orca”。
+
+## 命令和设置
+
+按 `Ctrl+Shift+P`（macOS 为 `Command+Shift+P`），输入 `Orca` 查看所有命令。常用的有：
+
+| 命令 | 作用 |
+|---|---|
+| 打开 Orca / 在编辑区打开 Orca | 显示面板 |
+| 重新加载 | 刷新界面，不影响正在运行的 Agent |
+| 登录 Agent… | 登录 Claude、Codex、Kimi 或 Antigravity |
+| 查看全部更改 | 一次查看所有改动 |
+| 查看日志 | 排查问题时使用 |
+| 停止 Orca | 结束 Orca、Agent 和终端 |
+
+| 设置 | 默认值 | 作用 |
+|---|---|---|
+| `orcaSidebar.simpleView` | `true` | 使用精简界面 |
+| `orcaSidebar.followChanges` | `true` | Agent 修改代码时自动打开改动 |
+| `orcaSidebar.followView` | `diff` | 打开方式：`diff` 为红绿对比，`file` 为文件本身 |
+| `orcaSidebar.markChanges` | `true` | 在普通编辑界面里标出改动 |
+
+## 常见问题
+
+| 现象 | 办法 |
+|---|---|
+| 下载很慢或失败 | 点“重试”会接着下载。使用代理时，在 VS Code 设置里填写 `http.proxy`。 |
+| 提示下载的内容和预期不一致 | 文件没有通过校验，已自动丢弃。重试一次；仍然出现时请[提交问题](https://github.com/Nimenta727/Orca-Sidebar/issues)。 |
+| Antigravity 登录时提示找不到 `agy` | `agy` 不在默认安装目录里。把它所在的目录加入系统 PATH，然后重启 VS Code。 |
+| Kimi 提示 “Authentication required” | 如果完整提示里有 “Your current subscription does not have access to Kimi Code”，说明账号的套餐不含 Kimi Code。 |
+| 找不到 Gemini | 需要单独安装 `gemini` 命令，或改用 Antigravity。 |
+| Claude 在 Orca 设置里登录失败 | 改用面板标题栏的人像图标登录。Windows 的后台模式不支持 Orca 设置里的“＋”。 |
+| Orca 没有启动成功 | 运行命令“Orca: 查看日志”，并把相关内容附在问题里。提交前请删掉个人信息。 |
+
+**没有的功能**：Orca 的内置浏览器、系统托盘和独立弹出窗口需要桌面端。
+
+## 数据与隐私
+
+- **本插件不收集任何数据**，启动 Orca 时也会关闭它的遥测。
+- **Orca 只监听本机地址**（127.0.0.1），其他电脑无法连接。
+- **登录由各 Agent 自己的官方程序完成**，本插件不读取也不保存你的密码。
+- **Agent 会把对话和相关代码发送给它的服务商**，例如 Anthropic 或 OpenAI，适用该服务商的条款和隐私政策。
+- **数据保存在用户目录的 `.orca-sidebar` 里**，与桌面版 Orca 分开。
+
+## 卸载
+
+在扩展面板里卸载即可，下载的 Orca 程序会一起删除。对话记录和设置会保留在 `.orca-sidebar` 里，不需要时可以手动删除。
 
 ## 开发
 
+需要 Node.js 22 或更高版本。
+
 ```bash
-scripts/fetch-orca.sh 1.4.320 /tmp/orca                               # 下载官方发布包（在 Linux 上运行）
-scripts/package.sh /tmp/orca/squashfs-root/resources win32-x64        # 生成 .vsix
-npm test
+npm run runtime                        # 下载 Orca 到 runtime/current，供测试使用
+npm test                               # 运行测试
+npx @vscode/vsce@4.1.1 package         # 生成 .vsix
 ```
 
-代码结构见 [docs/architecture.md](docs/architecture.md)，每次改动的记录见 [docs/routine](docs/routine)。
+- [代码结构](docs/architecture.md)
+- [发布到插件市场](docs/publishing.md)
+- [更新日志](CHANGELOG.md)
+- [开发记录](docs/routine)
 
-## 贡献者
+### 贡献者
 
 - [Nimenta727](https://github.com/Nimenta727)：发起项目，提出需求与设计，在 Windows 上实测，定位 Antigravity 登录问题并给出修复
 - Claude：编写代码、测试和文档
 
-## 许可证
+## 许可证与声明
 
-本仓库代码为 MIT。打包的 Orca 和 Orca 图标版权归 Lovecast Inc.，MIT 许可，见 [media/ORCA-LICENSE](media/ORCA-LICENSE)。 同时打包了 [Node.js](https://github.com/nodejs/node/blob/v24.22.3/LICENSE) 24.22.3 官方程序。
+- **本插件**的代码和图标采用 [MIT 许可证](LICENSE)。
+- **Orca** 由 Lovecast Inc. 开发，采用 [MIT 许可证](licenses/ORCA-LICENSE)。本插件不包含 Orca，而是在你同意后从官方发布页下载，并在你的电脑上对界面做少量调整。
+- **第三方组件**：Orca 里包含其他开发者的组件，例如 Anthropic 的 Claude Agent SDK，它不是开源软件，使用时适用 Anthropic 的条款。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **商标**：Orca、Claude、Codex、Kimi、Antigravity、Gemini、Visual Studio Code 等名称归各自的所有者。这里只用来说明兼容性，不代表这些公司认可、赞助或支持本插件。
