@@ -8,6 +8,7 @@ Run [Orca](https://github.com/stablyai/orca), the workspace for running several 
 
 - **Agents in the side bar**: chats, terminals, parallel worktrees, tasks and session history, in Orca's own interface.
 - **Live diffs**: each edit opens as the usual red and green diff. Accept or undo one change, one file or everything.
+- **Your folder is the project**: Orca goes straight to the folder you open and trust in VS Code, with or without Git.
 - **Files stay in VS Code**: a file clicked in Orca opens in the editor, at the right line.
 - **No desktop app needed**: Orca runs in the background and ends when the last VS Code window closes.
 
@@ -42,7 +43,7 @@ Run [Orca](https://github.com/stablyai/orca), the workspace for running several 
 ## 系统要求
 
 - **VS Code 1.90 或更高版本**。1.106 起显示在右侧栏，更早的版本显示在左侧活动栏。
-- **[Git](https://git-scm.com/)**。
+- **[Git](https://git-scm.com/)**。打开普通文件夹时也需要，实时对比要用到它。
 - **至少一个 Agent 和你自己的账号**，例如 Claude Code、Codex、Kimi 或 Antigravity。
 - **能访问 GitHub 和 npm 的网络**，只在下载 Orca 时需要。
 
@@ -62,7 +63,7 @@ Run [Orca](https://github.com/stablyai/orca), the workspace for running several 
 
 ## 第一次使用
 
-1. 打开一个 Git 项目文件夹，并选择信任它。
+1. 打开一个文件夹，并选择信任它。Git 项目和普通文件夹都可以。
 2. 点侧栏里的 Orca 图标。右侧栏没显示时，按 `Ctrl+Alt+B`（macOS 为 `Option+Command+B`）。
 3. 点 **下载 Orca**。插件会从 Orca 官方的 GitHub 发布页下载需要的文件，并从 npm 下载 Node.js，共约 100 MB，只需一次。中途断开或关闭 VS Code，下次会接着下载。
 4. 点面板标题栏的人像图标登录 Agent，在终端和浏览器里完成登录，再点 **重新加载**。已经在命令行登录过的 Agent 可以直接用。
@@ -76,10 +77,11 @@ Run [Orca](https://github.com/stablyai/orca), the workspace for running several 
 
 默认是**精简界面**，只保留和 Agent 有关的功能，文件管理、搜索和 Git 交给 VS Code。
 
-- 左上角按钮：展开项目和工作树。
+- **VS Code 打开哪个文件夹，Orca 就管理哪个文件夹**，不用在 Orca 里再添加项目。每个窗口只显示自己的文件夹，其他项目的对话仍然保留。
+- 左上角按钮：展开当前项目的工作树。
 - 右上角按钮：展开会话历史。
 - 标题栏的“在编辑区打开 Orca”：需要更大空间时使用。
-- 标题栏 `…` 里的“切换精简 / 完整界面”：显示 Orca 的全部功能，不会中断正在运行的 Agent。
+- 标题栏 `…` 里的“切换精简 / 完整界面”：显示 Orca 的全部功能和所有项目，不会中断正在运行的 Agent。
 
 ### 查看和处理更改
 
@@ -133,6 +135,8 @@ Agent 修改代码时，编辑区会自动打开对比视图。
 | 找不到 Gemini | 需要单独安装 `gemini` 命令，或改用 Antigravity。 |
 | Claude 在 Orca 设置里登录失败 | 改用面板标题栏的人像图标登录。Windows 的后台模式不支持 Orca 设置里的“＋”。 |
 | Orca 没有启动成功 | 运行命令“Orca: 查看日志”，并把相关内容附在问题里。提交前请删掉个人信息。 |
+
+**普通文件夹和 Git 项目的区别**：Git 项目可以为每个 Agent 建立独立的工作树，互不影响。普通文件夹没有这个功能，多个 Agent 会直接修改同一份文件，最好不要让它们同时改同一个文件。
 
 **没有的功能**：Orca 的内置浏览器、系统托盘和独立弹出窗口需要桌面端。
 

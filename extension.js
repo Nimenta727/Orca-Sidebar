@@ -85,7 +85,10 @@ class App {
       vscode.window.tabGroups.onDidChangeTabGroups(() => this.titleButtons()),
       vscode.workspace.registerFileSystemProvider(SCHEME, this.before, { isReadonly: true, isCaseSensitive: true }),
       vscode.workspace.onDidSaveTextDocument((d) => this.saved.set(d.uri.fsPath, Date.now())),
-      vscode.workspace.onDidChangeWorkspaceFolders(() => this.live && this.addFolders()),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.guard(async () => {
+        if (this.live && this.server.state()) await this.addFolders()
+        await this.reload()
+      })),
       vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('orcaSidebar.simpleView') && this.reload()),
       vscode.window.onDidChangeActiveColorTheme(() => this.theme()),
       { dispose: () => this.dispose() }
@@ -248,6 +251,7 @@ class App {
   async inEditor({ action, path: file, line, column, diff, query, include }) {
     const run = vscode.commands.executeCommand
     const text = (v) => (typeof v === 'string' ? v : '')
+    if (action === 'openFolder') return run('vscode.openFolder')
     if (action === 'explorer') return run('workbench.view.explorer')
     if (action === 'scm') return run('workbench.view.scm')
     if (action === 'changes') return this.viewAll()
@@ -296,12 +300,17 @@ class App {
         this.stopped = false
         this.load(frame)
       } else if (m.type === 'download') this.download()
+      else if (m.type === 'openFolder') this.guard(() => vscode.commands.executeCommand('vscode.openFolder'))
       else if (m.type === 'log') vscode.commands.executeCommand('orcaSidebar.showLog')
       else if (m.type === 'shown') {
         frame.state = 'shown'
         this.shown = true
       } else if (m.type === 'trimmed') frame.trimmed = true
       else if (m.type === 'link') this.sendLink(frame)
+      else if (m.type === 'connected') {
+        frame.connected = true
+        if (frame.signedIn) frame.signedIn()
+      } else if (m.type === 'again') setTimeout(() => this.frames.has(frame) && this.sendLink(frame, m.tries), Math.random() * 2000)
       else if (m.type === 'open') {
         // Given as text: parsing it here would re-encode sign-in addresses.
         if (/^(https?:\/\/|mailto:)/i.test(m.url)) vscode.env.openExternal(m.url)
@@ -341,7 +350,7 @@ button.second{background:var(--vscode-button-secondaryBackground);color:var(--vs
 
   message(frame, title, detail, buttons, start = 'start') {
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-    this.page(frame, `<div class="box"><strong>${esc(title)}</strong><p id="detail">${esc(detail)}</p>${buttons ? `<div class="row"><button id="start">${esc(start === 'download' ? this.s.download : detail ? this.s.retry : this.s.start)}</button><button id="log" class="second">${esc(this.s.log)}</button></div>` : ''}</div>`,
+    this.page(frame, `<div class="box"><strong>${esc(title)}</strong><p id="detail">${esc(detail)}</p>${buttons ? `<div class="row"><button id="start">${esc(this.s[start] && start !== 'start' ? this.s[start] : detail ? this.s.retry : this.s.start)}</button><button id="log" class="second">${esc(this.s.log)}</button></div>` : ''}</div>`,
       `for(const id of ['start','log']){const b=document.getElementById(id);if(b)b.onclick=()=>vscode.postMessage({type:id==='start'?${JSON.stringify(start)}:id})}
 addEventListener('message',e=>{if(e.data&&e.data.progress)document.getElementById('detail').textContent=e.data.progress})`)
   }
@@ -368,6 +377,8 @@ addEventListener('message',e=>{if(e.data&&e.data.progress)document.getElementByI
   }
 
   async load(frame) {
+    // The folder open in VS Code is the project; the full view can also do without one.
+    if (this.trimmed() && !this.folders().length) return this.message(frame, this.s.needsFolder, this.s.needsFolderHint, true, 'openFolder')
     if (!this.installer.ready()) {
       if (this.installer.running) return this.message(frame, this.s.downloading, '', false)
       if (this.installer.agreed()) return this.download()
@@ -386,7 +397,7 @@ addEventListener('message',e=>{if(e.data&&e.data.progress)document.getElementByI
         `const f=document.getElementById('orca'),origin=${JSON.stringify(origin)};
 addEventListener('securitypolicyviolation',e=>vscode.postMessage({type:'note',text:'blocked '+e.violatedDirective+' '+e.blockedURI.split('#')[0]}));
 addEventListener('message',e=>{const d=e.data||{};
-if(e.source===f.contentWindow){if(d.orcaPort==='shown'||d.orcaPort==='trimmed')vscode.postMessage({type:d.orcaPort});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)});else if(d.orcaPort==='editor')vscode.postMessage({...d,type:'editor'});else if(d.orcaPort==='note')vscode.postMessage({type:'note',text:String(d.text)})}
+if(e.source===f.contentWindow){if(d.orcaPort==='shown'||d.orcaPort==='trimmed')vscode.postMessage({type:d.orcaPort});else if(d.orcaPort==='connected')vscode.postMessage({type:'connected'});else if(d.orcaPort==='again')vscode.postMessage({type:'again',tries:Number(d.tries)||1});else if(d.orcaPort==='open')vscode.postMessage({type:'open',url:String(d.url)});else if(d.orcaPort==='editor')vscode.postMessage({...d,type:'editor'});else if(d.orcaPort==='note')vscode.postMessage({type:'note',text:String(d.text)})}
 else if(d.link)f.src=d.link;else if('ok' in d)f.contentWindow.postMessage({orcaPort:'opened',id:d.id,ok:d.ok},origin);else if('dark' in d)f.contentWindow.postMessage({orcaPort:'theme',dark:d.dark},origin)});
 vscode.postMessage({type:'link'})`,
         `frame-src ${origin}`)
@@ -400,19 +411,26 @@ vscode.postMessage({type:'link'})`,
     if (this.frames.has(frame)) this.message(frame, this.s.failed, error.message, true)
   }
 
-  async sendLink(frame) {
+  async sendLink(frame, tries = 0) {
     try {
       // The interface opens on whichever project the server names as last used.
-      const project = await this.project()
+      const projects = await this.projects()
+      const [project] = projects
       if (project) await this.server.call('ui.set', { lastActiveRepoId: project.repoId, lastActiveWorktreeId: project.worktreeId })
+      if (frame.signedIn) frame.signedIn()
+      frame.signedIn = await this.server.turn()
       const link = new URL((await this.server.link()).url)
       link.searchParams.set('vscode', this.dark() ? 'dark' : 'light')
       link.searchParams.set('place', frame.place)
-      if (this.trimmed()) link.searchParams.set('trim', '1')
+      if (this.trimmed()) {
+        link.searchParams.set('trim', '1')
+        link.searchParams.set('repos', [...new Set(projects.map((p) => p.repoId))].join())
+      }
       if (project) {
         link.searchParams.set('repo', project.repoId)
         link.searchParams.set('worktree', project.worktreeId)
       }
+      if (tries) link.searchParams.set('tries', tries)
       frame.webview.postMessage({ link: link.href })
     } catch (error) {
       this.failed(frame, error)
@@ -478,21 +496,21 @@ vscode.postMessage({type:'link'})`,
     for (const dir of this.folders()) {
       try {
         const root = await repoRoot(dir)
-        if (root) await this.server.cli('repo', 'add', '--path', root)
+        await (root ? this.server.cli('repo', 'add', '--path', root) : this.server.cli('repo', 'add', '--path', dir, '--kind', 'folder'))
       } catch (error) {
         this.output.appendLine(`add ${dir}: ${error.message}`)
       }
     }
   }
 
-  /** Orca's own record of the first folder open here. */
-  async project() {
-    const [first] = this.folders()
-    const root = first && (await repoRoot(first).catch(() => null))
-    if (!root) return null
-    const { worktrees } = await this.server.call('worktree.ps', { limit: 200 })
+  /** Orca's own records of the folders open here, in the same order. */
+  async projects() {
     const plain = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p))
-    return worktrees.find((w) => (!w.hostId || w.hostId === 'local') && w.repoId && plain(w.path) === plain(root)) || null
+    const roots = await Promise.all(this.folders().map(async (dir) => plain((await repoRoot(dir).catch(() => null)) || dir)))
+    if (!roots.length) return []
+    const { worktrees } = await this.server.call('worktree.ps', { limit: 200 })
+    const here = worktrees.filter((w) => (!w.hostId || w.hostId === 'local') && w.repoId)
+    return roots.map((root) => here.find((w) => plain(w.path) === root)).filter(Boolean)
   }
 
   loop() {

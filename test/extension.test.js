@@ -80,12 +80,25 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   send({ type: 'open', url: 'https://claude.ai/x?a=b%3Dc' })
   send({ type: 'open', url: 'file:///etc/passwd' })
   assert.deepEqual(vs.calls.filter((c) => c[0] === 'external'), [['external', 'https://claude.ai/x?a=b%3Dc']])
-  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side&trim=1&repo=[^&]+&worktree=.+$/)
+  assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/web-index\.html\?vscode=dark&place=side&trim=1&repos=([^&]+)&repo=\1&worktree=.+$/)
   const page = await (await fetch(address)).text()
   assert.match(page, /<head>\s*<script src="\.\/assets\/orca-sidebar-port\.js\?v=[0-9a-f]{12}">/)
   assert.equal((await fetch(new URL('./assets/orca-sidebar-port.js', address))).status, 200)
   const rows = (await server.call('worktree.ps', { limit: 10 })).worktrees
   assert.equal(rows.length, 1, 'the open folder is a project in Orca')
+
+  // A folder without Git is a project too, and the panel is then about that one only.
+  const plain = path.join(top, 'plain')
+  fs.mkdirSync(plain)
+  const opened = vs.workspace.workspaceFolders
+  vs.workspace.workspaceFolders = [{ uri: vs.Uri.file(plain) }]
+  await vs.registered.get('orcaSidebar.reload')()
+  const other = new URL((await nextLink()).split('#')[0]).searchParams
+  assert.notEqual(other.get('repos'), rows[0].repoId)
+  assert.equal(other.get('repos'), other.get('repo'))
+  assert.equal((await server.call('worktree.ps', { limit: 10 })).worktrees.find((w) => w.repoId === other.get('repo')).path.toLowerCase(), plain.toLowerCase())
+  vs.workspace.workspaceFolders = opened
+  await vs.registered.get('orcaSidebar.reload')()
 
   // Files clicked in Orca open in VS Code, at their line; Orca hears when one cannot.
   const hand = async (what) => {

@@ -2,6 +2,9 @@
 ;(() => {
   'use strict'
   const query = new URLSearchParams(location.search)
+  const trim = query.get('trim') === '1'
+  // Orca's names for the folders open in VS Code.
+  const scope = trim ? (query.get('repos') || '').split(',').filter(Boolean) : []
   if (!query.has('vscode')) return
   let dark = query.get('vscode') !== 'light'
 
@@ -32,6 +35,7 @@
     }
   })
 
+  let widen = false
   try {
     // A narrow panel starts on the conversation; both side panels stay one click away.
     if (query.get('place') === 'side' && !localStorage.getItem('orca-sidebar.layout')) {
@@ -46,6 +50,14 @@
       const settings = JSON.parse(localStorage.getItem(key) || '{}')
       localStorage.setItem(key, JSON.stringify({ ...settings, agentDefaultSurface: 'chat' }))
       localStorage.setItem('orca-sidebar.chat', '1')
+    }
+    // The simple view is about the folders open in VS Code only; the full view shows every project again.
+    if (scope.length || localStorage.getItem('orca-sidebar.scoped')) {
+      const key = 'orca.web.ui.v1'
+      const ui = JSON.parse(localStorage.getItem(key) || '{}')
+      localStorage.setItem(key, JSON.stringify({ ...ui, filterRepoIds: scope }))
+      widen = !scope.length
+      scope.length ? localStorage.setItem('orca-sidebar.scoped', '1') : localStorage.removeItem('orca-sidebar.scoped')
     }
     // Opens on the project that VS Code has open. The server is told too; the page reads this copy first.
     if (query.get('worktree')) {
@@ -82,15 +94,17 @@
   })
 
   // Files, search and Git are VS Code's own job, so the panel keeps what is about agents and hands the rest over.
-  const trim = query.get('trim') === '1'
+  const ADDS_PROJECT = ['add-repo', 'confirm-add-project-from-folder', 'confirm-non-git-folder']
   const ELSEWHERE = { explorer: 'explorer', search: 'explorer', 'source-control': 'scm', 'pr-checks': 'scm', ports: null }
   // A bot's page has its own Files tab, for the bot's notes; those are in no VS Code folder.
   const onBotPage = () => Boolean(document.querySelector('[data-activity-item-id="bot-connectors"]'))
   if (trim) {
     const style = document.createElement('style')
     const tab = (id) => `[data-activity-item-id="${id}"]`
+    // Projects are the folders open in VS Code, so there is nothing to add, remove or search for here.
+    const projects = ['[data-sidebar-header-actions] button[aria-haspopup="menu"]', '[data-repo-header-actions-menu-trigger]', '[data-contextual-tour-target="sidebar-navigation"]>div:first-child:not([data-slot])', '[data-contextual-tour-target="sidebar-navigation"]>div:has(>[data-contextual-tour-target="setup-guide-entry"])']
     style.textContent = `:root:not(:has(${tab('bot-connectors')})) ${tab('explorer')},${['source-control', 'pr-checks', 'ports'].map(tab).join()},
-[data-create-row-item="markdown"],[data-create-row-item="open-markdown"],[data-create-row-item^="plugin-file:"]{display:none!important}`
+[data-create-row-item="markdown"],[data-create-row-item="open-markdown"],[data-create-row-item^="plugin-file:"]${scope.length ? `,${projects.join()}` : ''}{display:none!important}`
     document.head.append(style)
   }
 
@@ -156,8 +170,20 @@
         if (!(tab in ELSEWHERE) || onBotPage()) return setRightSidebarTab(tab, options)
         if (ELSEWHERE[tab]) ask(ELSEWHERE[tab])
       },
-      openModal: (name, ...rest) => (name === 'quick-open' ? ask('quickOpen', { query: (rest[0] && rest[0].initialQuery) || '' }) : openModal(name, ...rest))
+      openModal: (name, ...rest) => {
+        if (name === 'quick-open' || (name === 'worktree-palette' && scope.length)) return ask('quickOpen', { query: (rest[0] && rest[0].initialQuery) || '' })
+        if (ADDS_PROJECT.includes(name)) return ask('openFolder')
+        return openModal(name, ...rest)
+      },
+      // Also reached by dropping a folder on the panel.
+      ...Object.fromEntries(['addRepo', 'addRepoPath', 'addNonGitFolder'].map((name) => [name, async () => (ask('openFolder'), null)]))
     })
+    if (scope.length) {
+      const same = (list) => Array.isArray(list) && list.length === scope.length && scope.every((id) => list.includes(id))
+      const narrow = () => same(store.getState().filterRepoIds) || store.setState({ filterRepoIds: scope })
+      narrow()
+      store.subscribe(narrow)
+    }
     // The panel would otherwise start on the file list, or come back to it.
     const settle = () => store.getState().rightSidebarTab in ELSEWHERE && !onBotPage() && store.setState({ rightSidebarTab: 'vault' })
     settle()
@@ -196,6 +222,21 @@
     }
     return null
   }
+  // Each link signs one page in, and a window that asks for its own at the same moment makes this one's void.
+  // Orca then stays empty without a word, so a new link is asked for.
+  let known = null
+  const connected = async () => {
+    const tries = Number(query.get('tries')) || 0
+    if (!query.get('worktree')) return
+    if (await until(() => known.getState().repos.length, 5000 + 5000 * tries)) tell('connected')
+    else if (tries < 4) tell('again', { tries: tries + 1 })
+  }
+
+  // The first page, or a project of another window, is no place to start.
+  const strayed = () => {
+    const active = scope.length && known && known.getState().activeWorktreeId
+    return Boolean(active) && active.includes('::') && !scope.includes(active.split('::')[0])
+  }
   const openProject = async () => {
     const id = query.get('worktree')
     if (!id) return
@@ -209,7 +250,7 @@
     let since = 0
     const landed = await until(() => {
       if (busy) return 'busy'
-      if (!document.querySelector('[data-landing]')) return void (since = 0)
+      if (!document.querySelector('[data-landing]') && !strayed()) return void (since = 0)
       since = since || Date.now()
       return Date.now() - since >= 500 && 'landed'
     }, 45000)
@@ -235,7 +276,14 @@
       watch.disconnect()
       tell('shown')
       openProject()
-      if (trim) until(() => document.querySelector('.app-layout'), 60000).then(findStore).then((store) => (store ? handOver(store) : tell('note', { text: 'the interface has no known store; files open inside Orca' }))).catch((error) => tell('note', { text: `trim: ${error.message}` }))
+      until(() => document.querySelector('.app-layout'), 60000).then(findStore).then((store) => {
+        if (!store) return tell('note', { text: 'the interface has no known store; files open inside Orca' })
+        known = store
+        if (trim) handOver(store)
+        // Orca's own saved filter arrives together with its projects.
+        else if (widen) until(() => store.getState().repos.length && store.getState().filterRepoIds.length, 15000).then((found) => found && store.getState().setFilterRepoIds([]))
+        return connected()
+      }).catch((error) => tell('note', { text: `trim: ${error.message}` }))
     }
   })
   watch.observe(document, { childList: true, subtree: true })

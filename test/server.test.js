@@ -6,6 +6,23 @@ const os = require('os')
 const path = require('path')
 const { Server } = require('../lib/server')
 
+test('views sign in one after the other', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-turn-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const [a, b] = [1, 2].map(() => new Server({ runtime: home, home }))
+  const order = []
+  const done = await a.turn()
+  const second = b.turn().then((next) => (order.push('b in'), next))
+  await new Promise((r) => setTimeout(r, 300))
+  order.push('a done')
+  done()
+  ;(await second)()
+  assert.deepEqual(order, ['a done', 'b in'])
+  // One that never finishes does not hold up the others.
+  await a.turn()
+  await b.turn(400)
+})
+
 test("the person's own Codex comes before one that another extension brings", (t) => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-path-'))
   const before = process.env.PATH

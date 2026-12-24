@@ -22,7 +22,7 @@ test('Orca is downloaded only after the person agrees', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-agree-'))
   const before = process.env.ORCA_SIDEBAR_HOME
   process.env.ORCA_SIDEBAR_HOME = home
-  const vs = fakeVscode(null)
+  const vs = fakeVscode(home)
   const stop = activate(vs, path.join(__dirname, '..'))
   t.after(() => {
     stop()
@@ -34,6 +34,16 @@ test('Orca is downloaded only after the person agrees', async (t) => {
   assert.match(webview.html, /需要下载 Orca/)
   assert.match(webview.html, /Claude Agent SDK/)
   assert.ok(!fs.existsSync(path.join(home, 'runtime')), 'nothing is fetched before that')
+})
+
+test('without a folder, the panel offers to open one', async () => {
+  const vs = fakeVscode(null)
+  const stop = activate(vs, path.join(__dirname, '..'))
+  const { webview, send } = vs.openPanel()
+  assert.match(webview.html, /先打开一个文件夹/)
+  send({ type: 'openFolder' })
+  assert.ok(vs.calls.some((c) => c[0] === 'vscode.openFolder'))
+  stop()
 })
 
 test('the package holds no part of Orca but its license', () => {

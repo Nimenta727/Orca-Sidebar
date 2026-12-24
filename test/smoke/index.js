@@ -34,6 +34,8 @@ exports.run = async () => {
       assert.ok(Date.now() < stop, what)
     }
   }
+  // The panel is signed in and has the open folder as its project.
+  await wait(() => [...app.frames].some((f) => f.connected), 'Orca has loaded the project')
   // The simple view has reached Orca's own state, and a file it hands over opens at its line.
   await wait(() => [...app.frames].some((f) => f.trimmed), 'the simple view is in place')
   const source = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'main.c')

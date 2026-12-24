@@ -22,6 +22,12 @@ VS Code 窗口 ── extension.js ──┬─ 侧栏网页 ── 内嵌 ─�
 | `scripts/update-orca.mjs` | 换用新的 Orca 版本，生成 `orca.json` |
 | `scripts/get-runtime.mjs` | 把 Orca 下载到 `runtime/current`，供测试使用 |
 
+## 项目和窗口
+
+VS Code 打开的文件夹就是 Orca 的项目：Git 项目按仓库根目录添加，其他文件夹按 `folder` 类型添加。精简界面通过链接里的 `repos` 得知当前窗口的项目，用 Orca 自带的项目筛选只显示它们。
+
+Orca 的登录链接只能用一次，新链接会让没用过的旧链接失效。所以各窗口用 `link.lock` 排队登录，页面加载出项目后再轮到下一个；万一没登录上，页面会要求新链接。
+
 ## 为什么不把 Orca 放进安装包
 
 Orca 是 MIT 许可，但它的发布包里有 Anthropic 的 Claude Agent SDK，许可证为“保留所有权利”，本项目没有再分发它的授权。因此安装包里只有本项目的代码，由用户从官方下载 Orca。**不要把 `runtime/` 提交到仓库或放进安装包。**
