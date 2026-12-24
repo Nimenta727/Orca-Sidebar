@@ -46,8 +46,8 @@ jobs:
       - run: npm install --no-save @vscode/test-electron
       - name: Real VS Code
         shell: bash
-        run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node test/smoke/run.js; else node test/smoke/run.js; fi
-      - if: failure()
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y imagemagick > /dev/null; xvfb-run -a -s "-screen 0 1440x900x24" node test/smoke/run.js; else node test/smoke/run.js; fi
+      - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'screen-${{ matrix.platform }}', path: screen.png, if-no-files-found: ignore, retention-days: 3 }
 
@@ -60,5 +60,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: vsix, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" vsix/*.vsix --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
-        env: { GH_TOKEN: '${{ github.token }}' }
+      # A tag made on the website comes with its release already; then only the packages are added.
+      - run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" vsix/*.vsix --clobber
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }

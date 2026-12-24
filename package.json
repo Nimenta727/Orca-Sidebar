@@ -2,8 +2,9 @@
   "name": "orca-sidebar",
   "displayName": "Orca Sidebar (unofficial)",
   "description": "%description%",
-  "version": "0.3.1",
+  "version": "0.6.0",
   "publisher": "nimenta727",
+  "author": { "name": "Nimenta727", "url": "https://github.com/Nimenta727" },
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/Nimenta727/Orca-Sidebar.git" },
@@ -34,41 +35,64 @@
       { "command": "orcaSidebar.openInEditor", "title": "%cmd.openInEditor%", "category": "Orca", "icon": "$(link-external)" },
       { "command": "orcaSidebar.reload", "title": "%cmd.reload%", "category": "Orca", "icon": "$(refresh)" },
       { "command": "orcaSidebar.signIn", "title": "%cmd.signIn%", "category": "Orca", "icon": "$(account)" },
+      { "command": "orcaSidebar.toggleSimple", "title": "%cmd.toggleSimple%", "category": "Orca" },
       { "command": "orcaSidebar.stop", "title": "%cmd.stop%", "category": "Orca" },
       { "command": "orcaSidebar.showLog", "title": "%cmd.showLog%", "category": "Orca" },
       { "command": "orcaSidebar.viewAll", "title": "%cmd.viewAll%", "category": "Orca", "icon": "$(diff-multiple)" },
       { "command": "orcaSidebar.toggleFollow", "title": "%cmd.toggleFollow%", "category": "Orca", "icon": "$(eye)" },
+      { "command": "orcaSidebar.toggleMarks", "title": "%cmd.toggleMarks%", "category": "Orca", "icon": "$(paintcan)" },
       { "command": "orcaSidebar.keep", "title": "%cmd.keep%", "category": "Orca", "icon": "$(check-all)" },
       { "command": "orcaSidebar.undo", "title": "%cmd.undo%", "category": "Orca", "icon": "$(discard)" },
-      { "command": "orcaSidebar.openDiff", "title": "%cmd.openDiff%", "category": "Orca" }
+      { "command": "orcaSidebar.openDiff", "title": "%cmd.openDiff%", "category": "Orca" },
+      { "command": "orcaSidebar.acceptChange", "title": "%cmd.acceptChange%", "category": "Orca" },
+      { "command": "orcaSidebar.undoChange", "title": "%cmd.undoChange%", "category": "Orca" },
+      { "command": "orcaSidebar.acceptFile", "title": "%cmd.acceptFile%", "category": "Orca", "icon": "$(check-all)" },
+      { "command": "orcaSidebar.undoFile", "title": "%cmd.undoFile%", "category": "Orca", "icon": "$(discard)" }
     ],
     "menus": {
-      "commandPalette": [{ "command": "orcaSidebar.openDiff", "when": "false" }],
+      "commandPalette": [
+        { "command": "orcaSidebar.openDiff", "when": "false" },
+        { "command": "orcaSidebar.acceptChange", "when": "false" },
+        { "command": "orcaSidebar.undoChange", "when": "false" },
+        { "command": "orcaSidebar.acceptFile", "when": "orcaSidebar.reviewing" },
+        { "command": "orcaSidebar.undoFile", "when": "orcaSidebar.reviewing" }
+      ],
+      "editor/title": [
+        { "command": "orcaSidebar.acceptFile", "when": "orcaSidebar.reviewing", "group": "navigation@1" },
+        { "command": "orcaSidebar.undoFile", "when": "orcaSidebar.reviewing", "group": "navigation@2" }
+      ],
       "view/title": [
         { "command": "orcaSidebar.openInEditor", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@1" },
         { "command": "orcaSidebar.reload", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@2" },
         { "command": "orcaSidebar.signIn", "when": "view =~ /^orcaSidebar\\.main/", "group": "navigation@3" },
+        { "command": "orcaSidebar.toggleSimple", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@0" },
         { "command": "orcaSidebar.showLog", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@1" },
         { "command": "orcaSidebar.stop", "when": "view =~ /^orcaSidebar\\.main/", "group": "z@2" },
         { "command": "orcaSidebar.viewAll", "when": "view == orcaSidebar.changes", "group": "navigation@1" },
         { "command": "orcaSidebar.toggleFollow", "when": "view == orcaSidebar.changes", "group": "navigation@2" },
         { "command": "orcaSidebar.keep", "when": "view == orcaSidebar.changes", "group": "navigation@3" },
-        { "command": "orcaSidebar.undo", "when": "view == orcaSidebar.changes", "group": "navigation@4" }
+        { "command": "orcaSidebar.undo", "when": "view == orcaSidebar.changes", "group": "navigation@4" },
+        { "command": "orcaSidebar.toggleMarks", "when": "view == orcaSidebar.changes", "group": "z@1" }
       ],
       "view/item/context": [
-        { "command": "orcaSidebar.undo", "when": "view == orcaSidebar.changes", "group": "inline@2" },
+        { "command": "orcaSidebar.keep", "when": "view == orcaSidebar.changes", "group": "inline@2" },
+        { "command": "orcaSidebar.undo", "when": "view == orcaSidebar.changes", "group": "inline@3" },
         { "command": "orcaSidebar.viewAll", "when": "view == orcaSidebar.changes && viewItem == space", "group": "inline@1" }
       ]
     },
+    "configurationDefaults": { "diffEditor.codeLens": true },
     "configuration": {
       "title": "Orca Sidebar",
       "properties": {
-        "orcaSidebar.followChanges": { "type": "boolean", "default": true, "markdownDescription": "%cfg.followChanges%" }
+        "orcaSidebar.simpleView": { "type": "boolean", "default": true, "markdownDescription": "%cfg.simpleView%" },
+        "orcaSidebar.followChanges": { "type": "boolean", "default": true, "markdownDescription": "%cfg.followChanges%" },
+        "orcaSidebar.markChanges": { "type": "boolean", "default": true, "markdownDescription": "%cfg.markChanges%" },
+        "orcaSidebar.followView": { "type": "string", "enum": ["diff", "file"], "default": "diff", "enumDescriptions": ["%cfg.followView.diff%", "%cfg.followView.file%"], "markdownDescription": "%cfg.followView%" }
       }
     }
   },
   "scripts": {
-    "test": "node --test --test-force-exit test/git.test.js test/package.test.js test/extension.test.js",
+    "test": "node --test --test-force-exit test/git.test.js test/package.test.js test/signin.test.js test/live.test.js test/extension.test.js",
     "vscode:uninstall": "node ./host/uninstall.js"
   }
 }
