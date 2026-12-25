@@ -2,7 +2,7 @@
   "name": "orca-sidebar",
   "displayName": "Orca Sidebar (unofficial)",
   "description": "%description%",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "publisher": "nimenta727",
   "author": { "name": "Nimenta727", "url": "https://github.com/Nimenta727" },
   "license": "MIT",

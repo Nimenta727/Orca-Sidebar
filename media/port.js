@@ -248,23 +248,34 @@
       // A new sign-in is first a one-time code, then a key of its own; only that is good for other windows.
       if (pairing) await until(() => signIn().includes('"migrated:'), 4000)
       tell('connected')
-      return startTab()
+      return stayInProject()
     }
     if (tries < 3) tell('again', { pair: true, tries: tries + 1 })
   }
 
-  // Orca opens a first tab in the first project only; a folder that is new to it would show nothing at all.
-  const startTab = async () => {
+  // Orca shows its first page whenever the last tab of a project closes, also when its terminal just ends, and nothing
+  // at all in a folder that is new to it. With one folder per window there is nothing to choose, so the panel goes
+  // back to that folder and opens a tab, at any time. The full view only gets its first tab.
+  const stayInProject = () => {
     const id = query.get('worktree')
     let since = 0
-    const bare = await until(() => {
-      const { activeWorktreeId, unifiedTabsByWorktree } = known.getState()
-      if (activeWorktreeId !== id) return void (since = 0)
-      if ((unifiedTabsByWorktree[id] || []).length) return 'has tabs'
+    let opened = 0
+    let pause = 1500
+    const timer = setInterval(() => {
+      const { activeWorktreeId, activeView, unifiedTabsByWorktree, setActiveWorktree, openNewTerminalTabInActiveWorkspace } = known.getState()
+      const lost = scope.length && !activeWorktreeId && document.querySelector('[data-landing]')
+      const bare = activeWorktreeId === id && activeView === 'terminal' && !(unifiedTabsByWorktree[id] || []).length
+      if (!scope.length && activeWorktreeId === id && !bare) return clearInterval(timer)
+      if (!lost && !bare) return void (since = 0)
       since = since || Date.now()
-      return Date.now() - since >= 1500 && 'bare'
-    }, 60000)
-    if (bare === 'bare') known.getState().openNewTerminalTabInActiveWorkspace()
+      if (Date.now() - since < (lost ? 300 : pause)) return
+      since = 0
+      if (lost) return setActiveWorktree(id)
+      // A terminal that ends as soon as it starts is opened less and less often.
+      pause = Date.now() - opened < 60000 ? Math.min(pause * 2, 30000) : 1500
+      opened = Date.now()
+      openNewTerminalTabInActiveWorkspace()
+    }, 100)
   }
 
   // The first page, or a project of another window, is no place to start.
@@ -289,7 +300,7 @@
       since = since || Date.now()
       return Date.now() - since >= 500 && 'landed'
     }, 45000)
-    if (landed !== 'landed') return
+    if (landed !== 'landed' || (known && scope.length && !strayed())) return
     const row = () => document.querySelector(`[data-worktree-id="${CSS.escape(id)}"]`)
     const toggle = () => document.querySelector('button.sidebar-toggle:not(.sidebar-toggle-compact)')
     const opened = !row() && Boolean(toggle())
